@@ -99,12 +99,18 @@ struct MessageChannelsView: View {
                     Text(language.text("微信消息正在处理或发送回复；完成后可以恢复连接或重新扫码。", "A WeChat message or reply is in progress. Restore or scan again after it finishes."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Toggle(language.text("允许微信与 Codex 对话", "Chat with Codex from WeChat"), isOn: personalChatEnabled)
+                Toggle(language.text("允许从微信对话", "Allow conversations from WeChat"), isOn: personalChatEnabled)
                     .disabled(actionInFlight || personalLoginInProgress)
                 if personalChatEnabled.wrappedValue {
                     Picker(language.text("使用哪个对话", "Conversation"), selection: personalChatThreadID) {
-                        Text(language.text("自动绑定微信专用对话", "Automatic dedicated WeChat chat")).tag("")
+                        Text(language.text("未选择 Codex 对话", "No Codex chat selected")).tag("")
+                        if !personalAutomaticThreadID.isEmpty,
+                            !personalChatTargets.contains(where: { $0.id == personalAutomaticThreadID })
+                        {
+                            Text(language.text("原 Codex 专用对话", "Previous dedicated Codex chat")).tag(personalAutomaticThreadID)
+                        }
                         if !personalChatThreadID.wrappedValue.isEmpty,
+                            personalChatThreadID.wrappedValue != personalAutomaticThreadID,
                             !personalChatTargets.contains(where: { $0.id == personalChatThreadID.wrappedValue })
                         {
                             Text(language.text("已选聊天（暂未刷新）", "Selected chat (not refreshed)")).tag(personalChatThreadID.wrappedValue)
@@ -114,9 +120,10 @@ struct MessageChannelsView: View {
                         }
                     }.disabled(actionInFlight)
                     HStack {
-                        Button(language.text("刷新聊天列表", "Refresh chats"), action: onRefreshPersonalChatTargets)
-                        Button(language.text("打开对话", "Open chat"), action: onOpenPersonalChat)
-                            .disabled(personalChatThreadID.wrappedValue.isEmpty && personalAutomaticThreadID.isEmpty)
+                        Button(language.text("刷新 Codex 对话列表", "Refresh Codex chats"), action: onRefreshPersonalChatTargets)
+                        if !personalChatThreadID.wrappedValue.isEmpty {
+                            Button(language.text("打开 Codex 对话", "Open Codex chat"), action: onOpenPersonalChat)
+                        }
                     }
                     if personalChatNeedsConfirmation && !personalChatThreadID.wrappedValue.isEmpty {
                         Text(language.text("所选对话需要为当前微信连接重新确认；确认前不会提交消息。", "Confirm the selected conversation for this WeChat connection before messages can be submitted."))
@@ -126,21 +133,17 @@ struct MessageChannelsView: View {
                             .accessibilityIdentifier("wechat-confirm-selected-chat")
                     }
                     if personalChatThreadID.wrappedValue.isEmpty {
-                        Text(
-                            personalAutomaticThreadID.isEmpty
-                                ? language.text("第一次发消息时自动建立专用对话，以后固定续聊。", "Your first message creates a dedicated chat; later messages continue it.")
-                                : language.text("微信专用对话已绑定，重启后继续使用同一对话。", "Dedicated chat linked. The same conversation is reused after restart.")
-                        )
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(language.text("选择一个 Codex 对话后，微信普通消息才会发到该对话。", "Select a Codex chat to send ordinary WeChat messages to it."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if personalBotIsReplying {
-                        Label(language.text("Codex 正在回复", "Codex is replying"), systemImage: "ellipsis.message")
+                        Label(language.text("正在回复", "Replying"), systemImage: "ellipsis.message")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Text(
                         language.text(
-                            "新对话沿用 Codex 默认设置，已有对话保留原设置。保持 Codex 和 AiGoodBro 运行；审批、登录在电脑上完成。",
-                            "New chats use Codex defaults; existing chats keep their settings. Keep Codex and AiGoodBro running. Complete approvals and sign-in on your computer.")
+                            "保持 AiGoodBro 运行；使用 Codex 对话时也要保持 Codex 运行。审批和登录在电脑上完成。",
+                            "Keep AiGoodBro running. For a Codex chat, keep Codex running as well. Complete approvals and sign-in on your computer.")
                     )
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

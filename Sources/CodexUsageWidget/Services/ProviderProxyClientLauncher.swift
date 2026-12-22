@@ -6,6 +6,8 @@ import Foundation
 /// The app reads its own local gateway key and passes it to the child process;
 /// provider OAuth credentials never enter a command, script or client profile.
 enum ProviderProxyClientLauncher {
+    private enum MagpieConnectionFailure: Error { case scopeRequired }
+
     @MainActor static func launchCodex(provider: AntigravityProxyProvider, model: String, workingDirectory: URL) async throws {
         guard let executable = Bundle.main.executableURL,
             let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal")
@@ -138,29 +140,52 @@ enum ProviderProxyClientLauncher {
         }
     }
 
-    @MainActor static func launchAgy(workingDirectory: URL) async throws {
+    @MainActor static func launchAgy(workingDirectory: URL, magpieAccountID: String? = nil) async throws {
         guard let executable = Bundle.main.executableURL,
             let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal"),
             workingDirectory.isFileURL, (try workingDirectory.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true
         else { throw TerminalLauncherError.launchFailed }
-        let command = [executable.path, "--launch-agy-proxy", workingDirectory.path].map(TerminalAppLauncher.shellQuote).joined(separator: " ")
+        let arguments: [String]
+        if let magpieAccountID {
+            guard MagpieAccountReader.isValidOpaqueID(magpieAccountID) else { throw AntigravityProxyFailure.connection }
+            arguments = ["--launch-agy-magpie-proxy", magpieAccountID, workingDirectory.path]
+        } else {
+            arguments = ["--launch-agy-proxy", workingDirectory.path]
+        }
+        let command = ([executable.path] + arguments).map(TerminalAppLauncher.shellQuote).joined(separator: " ")
         let session = try TerminalLaunchSession.create(command: command)
         _ = try await NSWorkspace.shared.open([session.scriptURL], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    static func runAgy(workingDirectory: URL) async -> Int32 {
+    static func runAgy(workingDirectory: URL, magpieAccountID: String? = nil) async -> Int32 {
         do {
             let home = FileManager.default.homeDirectoryForCurrentUser
             let candidates = [home.appendingPathComponent(".local/bin/agy"), URL(fileURLWithPath: "/opt/homebrew/bin/agy"), URL(fileURLWithPath: "/usr/local/bin/agy")]
             guard let executable = candidates.map({ $0.resolvingSymlinksInPath() }).first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }),
-                workingDirectory.path.hasPrefix("/"), (try workingDirectory.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true,
-                let data = try AntigravityProxyKeychain().read("client-key"), let key = String(data: data, encoding: .utf8),
-                (32...256).contains(key.utf8.count)
+                workingDirectory.path.hasPrefix("/"), (try workingDirectory.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true
             else { throw AntigravityProxyFailure.unavailable }
-            let endpoint = "http://127.0.0.1:18081/providers/antigravity"
+            let endpoint: String
+            let key: String
+            let keychain = AntigravityProxyKeychain()
+            if let magpieAccountID {
+                guard let data = try keychain.read(MagpieAccountReader.scopeCredentialKey),
+                    let scopeKey = String(data: data, encoding: .utf8),
+                    let derivedKey = MagpieAccountReader.agyClientKey(scopeKey: scopeKey, accountID: magpieAccountID)
+                else { throw AntigravityProxyFailure.connection }
+                key = derivedKey
+                endpoint = "http://127.0.0.1:18081/magpie/agy-cli/" + magpieAccountID
+            } else {
+                guard let data = try keychain.read("client-key"), let nativeKey = String(data: data, encoding: .utf8),
+                    (32...256).contains(nativeKey.utf8.count)
+                else { throw AntigravityProxyFailure.unavailable }
+                key = nativeKey
+                endpoint = "http://127.0.0.1:18081/providers/antigravity"
+            }
             let models = try await catalog(endpoint: endpoint, key: key)
             guard models.contains(where: { $0.hasPrefix("gemini-") }) else { throw AntigravityProxyFailure.unavailable }
-            let profile = DispatchParticipationPaths.supportDirectory().appendingPathComponent("proxy-clients/antigravity", isDirectory: true)
+            if magpieAccountID != nil, !models.contains("gemini-4-carbon") { throw AntigravityProxyFailure.unavailable }
+            let profileName = magpieAccountID.map { "antigravity-magpie-" + $0 } ?? "antigravity"
+            let profile = DispatchParticipationPaths.supportDirectory().appendingPathComponent("proxy-clients/" + profileName, isDirectory: true)
             try prepareAgyProfile(profile)
             var environment = [
                 "HOME": home.path, "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + home.appendingPathComponent(".local/bin").path,
@@ -172,7 +197,7 @@ enum ProviderProxyClientLauncher {
             }
             let child = Process()
             child.executableURL = executable
-            child.arguments = ["--gemini_dir=" + profile.path]
+            child.arguments = ["--gemini_dir=" + profile.path] + (magpieAccountID == nil ? [] : ["--model", "gemini-4-carbon"])
             child.currentDirectoryURL = workingDirectory
             child.environment = environment
             child.standardInput = FileHandle.standardInput
@@ -184,8 +209,15 @@ enum ProviderProxyClientLauncher {
             try child.run()
             child.waitUntilExit()
             return child.terminationStatus
+        } catch MagpieConnectionFailure.scopeRequired {
+            print("AiGoodBro: Magpie requires a gateway key restricted to agy-cli/gemini-4-carbon.")
+            return 1
         } catch {
-            print("AiGoodBro: unable to connect agy. Start the authorized Antigravity pool, verify available models, and confirm agy is installed.")
+            if magpieAccountID != nil {
+                print("AiGoodBro: Magpie Carbon is unavailable. Check the local gateway and chosen account.")
+            } else {
+                print("AiGoodBro: unable to connect agy. Start the authorized Antigravity pool, verify available models, and confirm agy is installed.")
+            }
             return 1
         }
     }
@@ -193,13 +225,17 @@ enum ProviderProxyClientLauncher {
     static func catalog(endpoint: String, key: String) async throws -> [String] {
         guard let url = URL(string: endpoint + "/v1/models"), url.scheme == "http", url.host == "127.0.0.1", url.port == 18081,
             url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
-            AntigravityProxyProvider.allCases.contains(where: { url.path == "/providers/" + $0.rawValue + "/v1/models" })
+            validCatalogPath(url.path)
         else { throw AntigravityProxyFailure.connection }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.connectionProxyDictionary = [:]
+        configuration.connectionProxyDictionary = [
+            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+        ]
         let response = try await TokenMonitorURLSessionTransport(configuration: configuration).send(request, maximumResponseBytes: 262144)
+        if url.path.hasPrefix("/magpie/"), response.statusCode == 428 { throw MagpieConnectionFailure.scopeRequired }
         guard response.statusCode == 200,
             let object = try JSONSerialization.jsonObject(with: response.body) as? [String: Any], object["object"] as? String == "list",
             let rows = object["data"] as? [[String: Any]], rows.count <= 512
@@ -209,6 +245,14 @@ enum ProviderProxyClientLauncher {
             throw AntigravityProxyFailure.connection
         }
         return models
+    }
+
+    private static func validCatalogPath(_ path: String) -> Bool {
+        if AntigravityProxyProvider.allCases.contains(where: { path == "/providers/" + $0.rawValue + "/v1/models" }) { return true }
+        let prefix = "/magpie/agy-cli/"
+        let suffix = "/v1/models"
+        guard path.hasPrefix(prefix), path.hasSuffix(suffix), path.count > prefix.count + suffix.count else { return false }
+        return MagpieAccountReader.isValidOpaqueID(String(path.dropFirst(prefix.count).dropLast(suffix.count)))
     }
 
     static func prepareAgyProfile(_ directory: URL) throws {

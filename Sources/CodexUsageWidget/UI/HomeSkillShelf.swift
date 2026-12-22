@@ -7,6 +7,7 @@ enum BundledSkill: String, CaseIterable, Identifiable {
     case jev = "jev-use"
     case quickToggle = "quicktoggle"
     case rea, aihot
+    case wechat = "wechat-local-vault"
 
     var id: String { rawValue }
     private var entry: RecommendationCatalog.Entry? { RecommendationCatalog.bundled.entry(id) }
@@ -25,6 +26,14 @@ enum BundledSkill: String, CaseIterable, Identifiable {
         entry.map { language.text($0.purpose.zh, $0.purpose.en) } ?? ""
     }
 
+    func detail(_ language: WidgetLanguage) -> String? {
+        guard self == .wechat else { return nil }
+        return language.text(
+            "仅处理已授权的本地微信数据。支持 Mac；Windows 按官方已验证客户端范围使用。全量仅指已同步到电脑的记录，媒体还原另计。项目限个人学习和非商业用途，商用或重新打包须获作者书面授权。",
+            "Use only authorized local WeChat data. Supports Mac; Windows support is limited to client setups verified by the author. Full capture covers records already synced to the computer; media restoration is separate. Personal learning and non-commercial use only; commercial use or redistribution requires written permission."
+        )
+    }
+
     private var installBoundary: String {
         switch self {
         case .oracle:
@@ -39,6 +48,8 @@ enum BundledSkill: String, CaseIterable, Identifiable {
             "不修改现有快捷键，不绕过系统安全检查；需要权限时由我确认。"
         case .aihot:
             "只介绍官方项目，不安装、部署或接入模型 API。"
+        case .wechat:
+            "仅从作者官方项目安装或更新 Skill，保留已有定制；不读取真实聊天或抓取密钥。"
         }
     }
 
@@ -64,6 +75,7 @@ enum BundledSkill: String, CaseIterable, Identifiable {
 
     var prompt: String? {
         guard self != .aihot else { return nil }
+        if self == .wechat { return entry?.copyText }
         if self == .quickToggle {
             guard let source = entry?.sourceURL else { return nil }
             return "请从 \(source) 的官方 Releases 为我的系统安装兼容的轻唤 App；先检查已有安装，有可用安装则复用，覆盖影响不明时说明，不修改现有快捷键或绕过系统安全检查，完成后告诉我如何使用。"
@@ -93,11 +105,21 @@ enum BundledSkill: String, CaseIterable, Identifiable {
             parts.queryItems == [URLQueryItem(name: "prompt", value: prompt), URLQueryItem(name: "mode", value: "codex")]
         else { return false }
         guard RecommendationCatalog.bundled.items.map(\.id) == allCases.map(\.id),
-            BundledRecommendationFilter.all.items.count == 6,
-            BundledRecommendationFilter.skills.items.count == 4,
+            BundledRecommendationFilter.all.items.count == 7,
+            BundledRecommendationFilter.skills.items.count == 5,
             BundledRecommendationFilter.apps.items == [.quickToggle, .aihot]
         else { return false }
         for skill in allCases {
+            if skill == .wechat {
+                guard skill.directory() == nil,
+                    let prompt = skill.prompt,
+                    prompt.contains("mcncarl/yichen-skills"),
+                    prompt.contains("yichen-wechat-local-vault"),
+                    !prompt.contains("/Users/"),
+                    skill.projectURL?.absoluteString == "https://github.com/mcncarl/yichen-skills/tree/main/yichen-wechat-local-vault"
+                else { return false }
+                continue
+            }
             if skill == .aihot {
                 guard skill.prompt == nil, skill.directory() == nil,
                     skill.projectURL?.absoluteString == "https://github.com/KKKKhazix/AIHOT"
@@ -265,6 +287,9 @@ private struct SkillInstallSheet: View {
                     Link(language.text("查看官方项目", "View official project"), destination: projectURL)
                 }
             } else {
+                if let detail = skill.detail(language) {
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                }
                 Text(
                     language.text(
                         "以下指令会交给 Codex。先检查已有安装，按说明复用或安装；不会静默覆盖或调用模型。", "Codex will check existing installations and follow the instructions. No silent overwrite or model calls.")

@@ -15,11 +15,16 @@ enum BoundedLocalProcess {
         stream: ((Data) throws -> Void)? = nil,
         isCancelled: (() -> Bool)? = nil,
         includeStandardError: Bool = false,
-        awaitCleanup: Bool = false
+        awaitCleanup: Bool = false,
+        standardInput: Data? = nil,
+        workingDirectory: URL? = nil
     ) throws -> Data {
         guard maximumOutputBytes >= 0, !allowedExitCodes.isEmpty else {
             throw BoundedLocalProcessError.failed
         }
+
+        let inputDescriptor = try standardInput.map(makeInputPipe)
+        defer { if let inputDescriptor { Darwin.close(inputDescriptor) } }
 
         var descriptors: [Int32] = [0, 0]
         guard Darwin.pipe(&descriptors) == 0 else { throw BoundedLocalProcessError.failed }
@@ -44,7 +49,13 @@ enum BoundedLocalProcess {
             posix_spawnattr_destroy(&attributes)
         }
         guard posix_spawn_file_actions_adddup2(&actions, writeDescriptor, STDOUT_FILENO) == 0,
-            posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0,
+            (inputDescriptor.map { posix_spawn_file_actions_adddup2(&actions, $0, STDIN_FILENO) }
+                ?? posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)) == 0,
+            workingDirectory.map({ directory in
+                directory.isFileURL && directory.path.withCString {
+                    posix_spawn_file_actions_addchdir_np(&actions, $0) == 0
+                }
+            }) != false,
             (includeStandardError
                 ? posix_spawn_file_actions_adddup2(&actions, writeDescriptor, STDERR_FILENO)
                 : posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)) == 0,
@@ -175,6 +186,22 @@ enum BoundedLocalProcess {
         guard !processGroupExists(pid: pid) else { throw BoundedLocalProcessError.failed }
         completedSuccessfully = true
         return data
+    }
+
+    private static func makeInputPipe(_ input: Data) throws -> Int32 {
+        var descriptors: [Int32] = [0, 0]
+        guard Darwin.pipe(&descriptors) == 0 else { throw BoundedLocalProcessError.failed }
+        let (reader, writer) = (descriptors[0], descriptors[1])
+        defer { Darwin.close(writer) }
+        let flags = fcntl(writer, F_GETFL)
+        guard setCloseOnExec(reader), setCloseOnExec(writer),
+            flags >= 0, fcntl(writer, F_SETFL, flags | O_NONBLOCK) == 0,
+            input.isEmpty || input.withUnsafeBytes({ Darwin.write(writer, $0.baseAddress, $0.count) }) == input.count
+        else {
+            Darwin.close(reader)
+            throw BoundedLocalProcessError.failed
+        }
+        return reader
     }
 
     private static func updateExitStatus(pid: pid_t, didReap: inout Bool, status: inout Int32) {

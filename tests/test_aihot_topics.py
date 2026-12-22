@@ -15,6 +15,7 @@ class AIHotTopicsTests(unittest.TestCase):
             command = [
                 "xcrun", "swiftc", "-module-cache-path", str(Path(temporary) / "modules"),
                 str(ROOT / "Sources/CodexUsageWidget/Services/AIHotTopics.swift"),
+                str(ROOT / "Sources/CodexUsageWidget/Services/AIHotProviderResetNews.swift"),
                 str(ROOT / "tests/AIHotTopicsFixture.swift"), "-o", str(binary),
             ]
             result = subprocess.run(command, capture_output=True, text=True, timeout=120)

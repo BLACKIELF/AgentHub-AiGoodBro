@@ -470,6 +470,7 @@ struct ResetUpdatesBanner: View {
     var showsHistory = false
     var compactSummary = false
     var accountProfiles: [CodexProfile] = []
+    var latestProviderReset: AIHotProviderResetNews.Headline? = nil
     @ObservedObject var inbox: HomeMessageInboxStore = .shared
     @ObservedObject private var forecastStore = PublicResetForecastStore.shared
     @Environment(\.workspacePreviewForecastDeadline) private var previewForecastDeadline
@@ -1070,39 +1071,33 @@ struct ResetUpdatesBanner: View {
 
     private var compactTypedAnnouncements: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(
-                    PublicResetAnnouncementPresentation.compactAnnouncementTypeOrder(historicalAnnouncements, now: context.date),
-                    id: \.rawValue
-                ) { kind in
-                    typedCompactAnnouncement(kind, now: context.date, showsTitle: false)
+            let current = PublicResetAnnouncementPresentation.recentVerifiableAnnouncement(historicalAnnouncements, now: context.date)
+            if let newest = latestProviderReset, newest.isNewer(than: current) {
+                Link(destination: newest.url) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(newest.title(language)).font(.callout.weight(.medium))
+                        Text(newest.status(language)).font(.caption).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Text(PublicResetAnnouncementPresentation.compactEventTime(newest.publishedAt, language: language))
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(6)
                 }
-            }
-        }
-    }
-
-    private func typedCompactAnnouncement(
-        _ kind: PublicResetAnnouncement.Kind, now: Date, showsTitle: Bool = true
-    ) -> some View {
-        let current = PublicResetAnnouncementPresentation.recentVerifiableAnnouncement(
-            historicalAnnouncements.filter { $0.resetType == kind }, now: now)
-        return Group {
-            if let current {
+                .buttonStyle(.plain)
+                .help(language.text("公开消息 · 个人额度以账号页为准", "Public update · Verify your quota on Accounts"))
+            } else if let current {
                 Link(destination: current.source.url ?? PublicResetClient.siteURL) {
                     compactAnnouncement(
-                        current, isToday: PublicResetAnnouncementPresentation.wasAnnouncedToday(current.announcedAt, now: now),
-                        showsTitle: showsTitle)
+                        current, isToday: PublicResetAnnouncementPresentation.wasAnnouncedToday(current.announcedAt, now: context.date),
+                        showsTitle: false)
                 }
                 .buttonStyle(.plain)
                 .help(language.text("打开这条公告的来源", "Open this announcement’s source"))
                 .accessibilityHint(language.text("在浏览器中打开公告来源", "Open the announcement source in your browser"))
             } else {
-                Text(
-                    kind == .banked
-                        ? language.text("暂无近期可验证的重置卡公告", "No recent verifiable reset-card announcements")
-                        : language.text("暂无近期可验证的额度重置公告", "No recent verifiable quota reset announcements")
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                Text(language.text("暂无近期可验证的新公告", "No recent verifiable notice"))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -1327,6 +1322,7 @@ struct ResetMessageHeaderSummary: View {
     let announcements: [PublicResetAnnouncement]
     let forecastDeadline: Date?
     var balancesOnly = false
+    var latestProviderReset: AIHotProviderResetNews.Headline? = nil
     @Environment(\.workspacePreviewDate) private var previewDate
 
     var body: some View {
@@ -1372,9 +1368,10 @@ struct ResetMessageHeaderSummary: View {
 
     @ViewBuilder
     private func noticeDetails(current: PublicResetAnnouncement?, forecastDeadline: Date?) -> some View {
+        let provider = latestProviderReset.flatMap { $0.isNewer(than: current) ? $0 : nil }
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(
-                current.map {
+                provider.map { $0.title(language) + " · " + $0.status(language) } ?? current.map {
                     language.text($0.resetType == .banked ? "重置卡" : "额度重置", $0.resetType == .banked ? "Reset cards" : "Quota reset") + " · "
                         + PublicResetAnnouncementPresentation.readableText($0.text)
                 }
@@ -1384,7 +1381,8 @@ struct ResetMessageHeaderSummary: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(minWidth: 80, alignment: .leading)
             .layoutPriority(-1)
-            .help(current.map { $0.title(language) + " · " + PublicResetAnnouncementPresentation.compactEventTime($0.announcedAt, language: language) } ?? "")
+            .help(provider.map { language.dateTime($0.publishedAt) }
+                ?? current.map { $0.title(language) + " · " + PublicResetAnnouncementPresentation.compactEventTime($0.announcedAt, language: language) } ?? "")
             if let forecastDeadline {
                 ResetCountdownText(deadline: forecastDeadline, kind: .publicForecast, language: language, compact: true)
                     .fixedSize()

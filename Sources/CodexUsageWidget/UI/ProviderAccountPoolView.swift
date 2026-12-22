@@ -35,6 +35,12 @@ struct ProviderAccountPoolView: View {
     @State private var confirmingStop = false
     @State private var showingModels = false
     @State private var localIssue: String?
+    @State private var magpieAccounts: [MagpieAccountReader.AgyAccount] = []
+    @State private var pickingMagpie = false
+    @State private var readingMagpie = false
+    @State private var showingMagpieKey = false
+    @State private var magpieKeyInput = ""
+    @State private var magpieKeyIssue: String?
     private var language: WidgetLanguage { settings.language }
     private var accounts: [AntigravityProxyAccount] { isPreview ? [] : pool.accounts.filter { $0.provider == provider } }
 
@@ -54,6 +60,9 @@ struct ProviderAccountPoolView: View {
                     .accessibilityLabel(language.text("刷新账号池", "Refresh pool"))
                     Button(language.text("停止反代", "Stop proxy")) { confirmingStop = true }
                 } else {
+                    if provider == .antigravity, pool.canStart {
+                        Button(language.text("Magpie 密钥", "Magpie key")) { showingMagpieKey = true }
+                    }
                     Button(language.text("开启反代", "Start proxy")) { Task { await start() } }
                         .disabled(!pool.canStart)
                 }
@@ -66,6 +75,11 @@ struct ProviderAccountPoolView: View {
                     if provider == .antigravity {
                         Button(language.text("接入 agy CLI", "Connect agy CLI")) { launchAgy() }
                             .disabled(accounts.filter { $0.enabled && $0.state == .ready }.isEmpty)
+                        Button(language.text("通过 Magpie 打开", "Open via Magpie")) {
+                            Task { await chooseMagpieAccount() }
+                        }
+                        .disabled(readingMagpie || !pool.magpieScopeConfigured)
+                        .help(language.text("在开启反代前保存限定 Carbon 的 Magpie 密钥。", "Before starting, save a Magpie key restricted to Carbon."))
                     }
                 }
             }
@@ -104,6 +118,19 @@ struct ProviderAccountPoolView: View {
             }
         }
         .sheet(isPresented: $addingAccount) { authorizationSheet }
+        .sheet(isPresented: $showingMagpieKey, onDismiss: {
+            magpieKeyInput = ""
+            magpieKeyIssue = nil
+        }) { magpieKeySheet }
+        .confirmationDialog(language.text("选择 Magpie 账号", "Choose a Magpie account"), isPresented: $pickingMagpie, titleVisibility: .visible) {
+            ForEach(magpieAccounts) { account in
+                Button(language.text("账号 ", "Account ") + account.alias) {
+                    launchAgy(magpieAccountID: account.id)
+                }
+            }
+        } message: {
+            Text(language.text("本次 agy 会话固定使用你选的 Magpie 账号和 Carbon。", "This agy session uses the selected Magpie account and Carbon."))
+        }
         .sheet(item: $detail) { account in
             accountDetail(account)
         }
@@ -261,7 +288,55 @@ struct ProviderAccountPoolView: View {
         NSPasteboard.general.setString(value, forType: .string)
     }
 
-    private func launchAgy() {
+    private var magpieKeySheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(language.text("Magpie 专用密钥", "Dedicated Magpie key")).font(.headline)
+            Text(language.text(
+                "在 Magpie 中将密钥的模型权限限定为 agy-cli/gemini-4-carbon，再粘贴到这里。",
+                "Restrict the key to agy-cli/gemini-4-carbon in Magpie, then paste it here."))
+                .font(.caption).foregroundStyle(.secondary)
+            SecureField(language.text("网关密钥", "Gateway key"), text: $magpieKeyInput).textFieldStyle(.roundedBorder)
+            if let issue = magpieKeyIssue { Text(issue).font(.caption).foregroundStyle(.secondary) }
+            HStack {
+                Spacer()
+                Button(language.text("取消", "Cancel")) { showingMagpieKey = false }
+                Button(language.text("保存", "Save")) {
+                    do {
+                        try pool.saveMagpieScopeKey(magpieKeyInput.trimmingCharacters(in: .whitespacesAndNewlines))
+                        showingMagpieKey = false
+                    } catch {
+                        magpieKeyIssue = language.text("未能保存密钥。请检查格式和钥匙串权限。", "Could not save the key. Check its format and Keychain access.")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!AntigravityProxyStore.isValidMagpieScopeKey(magpieKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+        }
+        .padding(20).frame(width: 390)
+    }
+
+    private func chooseMagpieAccount() async {
+        guard !isPreview, !readingMagpie, pool.phase == .running else { return }
+        readingMagpie = true
+        localIssue = nil
+        defer { readingMagpie = false }
+        do {
+            let options = try await MagpieAccountReader.agyAccounts()
+            guard pool.phase == .running, !Task.isCancelled else { return }
+            guard !options.isEmpty else {
+                localIssue = language.text("Magpie 暂无可选的反重力账号。", "Magpie has no selectable Antigravity accounts.")
+                return
+            }
+            magpieAccounts = options
+            pickingMagpie = true
+        } catch {
+            if !Task.isCancelled {
+                localIssue = language.text("暂时无法连接本机 Magpie。", "Local Magpie is unavailable.")
+            }
+        }
+    }
+
+    private func launchAgy(magpieAccountID: String? = nil) {
         let picker = NSOpenPanel()
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
@@ -269,7 +344,7 @@ struct ProviderAccountPoolView: View {
         picker.prompt = language.text("打开 CLI", "Open CLI")
         guard picker.runModal() == .OK, let directory = picker.url else { return }
         Task {
-            do { try await ProviderProxyClientLauncher.launchAgy(workingDirectory: directory) } catch {
+            do { try await ProviderProxyClientLauncher.launchAgy(workingDirectory: directory, magpieAccountID: magpieAccountID) } catch {
                 localIssue = language.text("未能启动 agy CLI，请确认已安装官方 CLI 且反代可用。", "Could not start agy CLI. Check its installation and proxy availability.")
             }
         }

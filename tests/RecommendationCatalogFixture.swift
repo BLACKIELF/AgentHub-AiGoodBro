@@ -31,8 +31,8 @@ enum RecommendationCatalogFixture {
             precondition(condition, message)
         }
         let catalog = try RecommendationCatalog.load()
-        expect(catalog.schemaVersion == 1 && catalog.revision == "1014v1", "versioned catalogue")
-        expect(catalog.items.map(\.id) == ["oracle", "handoff", "jev-use", "quicktoggle", "rea", "aihot"], "shared order")
+        expect(catalog.schemaVersion == 1 && catalog.revision == "1029v1", "versioned catalogue")
+        expect(catalog.items.map(\.id) == ["oracle", "handoff", "jev-use", "quicktoggle", "rea", "aihot", "wechat-local-vault"], "shared order")
         expect(BundledSkill.selfTest(), "production shelf bundle and links")
         expect(BundledSkill.jev.title(.en) == "Jev · Computer use", "English title uses catalogue")
         expect(BundledSkill.jev.summary(.zh).contains("界面文字"), "Jev actual UI behavior")
@@ -74,7 +74,12 @@ enum RecommendationCatalogFixture {
         expect(BundledSkill.aihot.prompt == nil && BundledSkill.aihot.directory() == nil, "AIHOT cannot offer a bundled Skill or install prompt")
         expect(BundledSkill.aihot.projectURL?.absoluteString == "https://github.com/KKKKhazix/AIHOT", "AIHOT routes to its own official project")
         expect(BundledRecommendationFilter.apps.items == [.quickToggle, .aihot], "apps include AIHOT and preserve QuickToggle")
-        expect(BundledRecommendationFilter.skills.items.count == 4 && !BundledRecommendationFilter.skills.items.contains(.aihot), "AIHOT is not a Skill")
+        expect(BundledRecommendationFilter.skills.items.count == 5 && !BundledRecommendationFilter.skills.items.contains(.aihot), "AIHOT is not a Skill")
+        expect(BundledRecommendationFilter.skills.items.contains(.wechat), "WeChat is a Skill recommendation")
+        expect(BundledSkill.wechat.directory() == nil, "WeChat does not redistribute an unlicensed bundled copy")
+        expect(BundledSkill.wechat.prompt?.contains("yichen-wechat-local-vault") == true, "WeChat official install prompt remains available without a bundle")
+        expect(BundledSkill.wechat.prompt?.contains("不授权读取聊天") == true, "installation does not authorize chat capture")
+        expect(BundledSkill.wechat.detail(.zh)?.contains("非商业") == true && BundledSkill.wechat.detail(.en)?.contains("non-commercial") == true, "license boundary in both languages")
         let probes = BundledSkill.installationProbes
         expect(probes.map(\.id) == catalog.items.map(\.id), "installation probes share stable IDs")
         expect(probes[1].skillNames == ["handoffskill", "handoff"], "handoff aliases")
@@ -82,6 +87,7 @@ enum RecommendationCatalogFixture {
         expect(probes[3].appBundleIDs == ["com.quicktoggle.app"], "QuickToggle exact app identity")
         expect(probes[4].skillNames == ["reverse-engineer-anything"], "REA alias")
         expect(probes[5].id == "aihot" && probes[5].skillNames.isEmpty && probes[5].appBundleIDs.isEmpty, "AIHOT has no invented installation identity")
+        expect(probes[6].id == "wechat-local-vault" && probes[6].skillNames == ["yichen-wechat-local-vault"] && probes[6].appBundleIDs.isEmpty, "WeChat detects the Skill, not the WeChat app")
 
         let suite = "CodexManagerNext.aihot-recommendation-fixture." + UUID().uuidString
         let isolatedDefaults = UserDefaults(suiteName: suite)!
@@ -98,6 +104,22 @@ enum RecommendationCatalogFixture {
         hiddenReload.restoreHidden()
         let restoredReload = RecommendationVisibilityStore(defaults: isolatedDefaults, skillRoots: [], allowsInspection: false)
         expect(restoredReload.visible("aihot"), "AIHOT restore persists across reload")
+
+        let skillRoot = temporary.appendingPathComponent("skills", isDirectory: true)
+        try FileManager.default.createDirectory(at: skillRoot, withIntermediateDirectories: true)
+        let wechatState = RecommendationVisibilityStore(
+            defaults: nil, skillRoots: [skillRoot],
+            appFinder: { _ in preconditionFailure("WeChat Skill presence must not query the WeChat app") })
+        await wechatState.recheck(probes: [probes[6]])
+        expect(wechatState.visible("wechat-local-vault") && wechatState.states["wechat-local-vault"] == .notInstalled, "WeChat recommendation is visible without an installed Skill")
+        let wechatDirectory = skillRoot.appendingPathComponent("yichen-wechat-local-vault", isDirectory: true)
+        try FileManager.default.createDirectory(at: wechatDirectory, withIntermediateDirectories: true)
+        try Data("---\nname: yichen-wechat-local-vault\n---\n".utf8)
+            .write(to: wechatDirectory.appendingPathComponent("SKILL.md"))
+        await wechatState.recheck(probes: [probes[6]])
+        expect(!wechatState.visible("wechat-local-vault") && wechatState.states["wechat-local-vault"] == .installed, "an installed WeChat Skill is automatically hidden")
+        wechatState.restoreHidden()
+        expect(!wechatState.visible("wechat-local-vault"), "restoring hidden recommendations still excludes installed WeChat Skills")
 
         let state = RecommendationVisibilityStore.preview(states: ["oracle": .installed], hiddenIDs: ["rea"])
         expect(!state.visible("oracle") && !state.visible("rea") && state.visible("jev-use"), "installed and hidden excluded")

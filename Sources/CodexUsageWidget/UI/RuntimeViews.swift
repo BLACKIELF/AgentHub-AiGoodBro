@@ -8,16 +8,13 @@ struct RuntimeLogoView: View {
     var body: some View {
         Group {
             if let image = UpstreamProviderArtwork.image(for: scope == .codex ? "codex" : "claude") {
-                Image(nsImage: image)
-                    .renderingMode(image.isTemplate ? .template : .original)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(size * 0.10)
-                    .foregroundStyle(Color.primary)
+                UpstreamProviderIcon(image: image, size: size * 0.8)
             } else if let image = RuntimeLogo.image(for: scope) {
                 Image(nsImage: image)
                     .renderingMode(scope == .claudeCode ? .template : .original)
                     .resizable()
+                    .interpolation(.high)
+                    .antialiased(true)
                     .scaledToFit()
                     .padding(scope == .claudeCode ? size * 0.10 : 0)
                     .foregroundStyle(Color.primary)

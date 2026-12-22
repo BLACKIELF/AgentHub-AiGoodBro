@@ -501,7 +501,6 @@ struct CodexAccountManagerView: View {
     @AppStorage(HomeSection.accounts.storageKey) private var homeAccountsExpanded = true
     @AppStorage(HomeSection.usage.storageKey) private var homeUsageExpanded = false
     @AppStorage("AiGoodBro.home.section.recommended-announcements.expanded") private var homeNoticesExpanded = false
-    @AppStorage("AiGoodBro.home.section.local-cli.expanded") private var homeLocalCLIExpanded = false
     @AppStorage(HomeSection.reset.storageKey) private var homeResetExpanded = true
     @AppStorage(HomeSection.messages.storageKey) private var homeMessagesExpanded = true
     @AppStorage(HomeSection.recommendations.storageKey) private var homeSkillsExpanded = true
@@ -509,7 +508,9 @@ struct CodexAccountManagerView: View {
     @State private var isSavingScreenshot = false
     @State private var screenshotFeedback: String?
     @StateObject private var hubTaskStatusModel = HubAccountTaskStatusModel()
+    @StateObject private var magpieQuotaStore = MagpieQuotaSnapshotStore()
     @ObservedObject private var homeForecastStore = PublicResetForecastStore.shared
+    @ObservedObject private var providerResetNews = AIHotProviderResetNewsStore.shared
     private var floatingBubbleSources: [TokenMonitorFloatingBubbleAccount] {
         FloatingBubbleEvidence.make(store: store, localAccounts: localCLIAccounts, language: language)
     }
@@ -600,7 +601,6 @@ struct CodexAccountManagerView: View {
             _homeAccountsExpanded = AppStorage(wrappedValue: true, HomeSection.accounts.storageKey, store: appStorageDefaults)
             _homeUsageExpanded = AppStorage(wrappedValue: false, HomeSection.usage.storageKey, store: appStorageDefaults)
             _homeNoticesExpanded = AppStorage(wrappedValue: false, "AiGoodBro.home.section.recommended-announcements.expanded", store: appStorageDefaults)
-            _homeLocalCLIExpanded = AppStorage(wrappedValue: false, "AiGoodBro.home.section.local-cli.expanded", store: appStorageDefaults)
             _homeResetExpanded = AppStorage(wrappedValue: true, HomeSection.reset.storageKey, store: appStorageDefaults)
             _homeMessagesExpanded = AppStorage(wrappedValue: true, HomeSection.messages.storageKey, store: appStorageDefaults)
             _homeSkillsExpanded = AppStorage(wrappedValue: true, HomeSection.recommendations.storageKey, store: appStorageDefaults)
@@ -691,6 +691,17 @@ struct CodexAccountManagerView: View {
         .onDisappear {
             hubTaskStatusModel.stopPolling()
             directReorder.cancel()
+        }
+        .task {
+            guard !store.isPreview else { return }
+            while !Task.isCancelled {
+                await providerResetNews.refresh()
+                do {
+                    try await Task.sleep(nanoseconds: 600_000_000_000)
+                } catch {
+                    return
+                }
+            }
         }
         .onChange(of: displayedAccountLayout) { _ in directReorder.cancel() }
         .onChange(of: usesHomeAccountCards) { compact in
@@ -947,7 +958,8 @@ struct CodexAccountManagerView: View {
         VStack(alignment: .leading, spacing: 6) {
             homeNoticesHeader.frame(minHeight: 26)
             if homeNoticesExpanded {
-                resetUpdatesBanner.padding(.horizontal, 7).padding(.vertical, homeResetExpanded ? 5 : 3)
+                resetUpdatesBanner
+                    .padding(.horizontal, 7).padding(.vertical, homeResetExpanded ? 5 : 3)
                     .homeResizable(.reset, title: language.text("重置消息", "Reset updates"), language: language, expanded: homeResetExpanded, minimumWidth: 420, allowsWidth: false)
                 PublisherMessagesView(monitor: store.publisherMessages, language: language)
                     .padding(.horizontal, 7).padding(.vertical, homeMessagesExpanded ? 5 : 3)
@@ -1000,11 +1012,31 @@ struct CodexAccountManagerView: View {
     }
 
     private var homeNoticesTitle: some View {
-        HomeSectionToggle(
-            title: language.text("推荐与公告", "Recommendations and notices"),
-            systemImage: "bell", fillsWidth: false, language: language, isExpanded: $homeNoticesExpanded
-        )
-        .font(.system(size: 12, weight: .semibold))
+        HStack(spacing: 9) {
+            HomeSectionToggle(
+                title: language.text("推荐与公告", "Recommendations and notices"),
+                systemImage: "bell", fillsWidth: false, language: language, isExpanded: $homeNoticesExpanded
+            )
+            .font(.system(size: 12, weight: .semibold))
+
+            let expiresAt = presentation.quotaProfile.flatMap { profile in
+                profile.officialProfile?.subscriptionActiveUntil
+                    ?? linkedManagedProfile(for: profile)?.officialProfile?.subscriptionActiveUntil
+            }
+            Label {
+                Text(
+                    expiresAt.map {
+                        language.text("当前 Codex 会员到期 ", "Current Codex membership expires ")
+                            + PublicResetAnnouncementPresentation.compactEventTime($0, language: language)
+                    } ?? language.text("当前 Codex 会员到期未核实", "Current Codex membership expiry unverified")
+                )
+            } icon: {
+                Image(systemName: "calendar")
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .help(expiresAt.map { language.dateTime($0) } ?? language.text("会员结束时间来自官方账号信息", "Membership expiry comes from official account information"))
+        }
     }
 
     private var homeNoticesForecast: some View {
@@ -1035,7 +1067,8 @@ struct CodexAccountManagerView: View {
         ResetMessageHeaderSummary(
             language: language, profiles: store.profiles,
             announcements: resetAnnouncementMonitor.announcements + (resetAnnouncementMonitor.latest.map { [$0] } ?? []),
-            forecastDeadline: store.isPreview ? (previewForecastBy ?? previewForecastDeadline) : homeForecastStore.forecast?.latestBy
+            forecastDeadline: store.isPreview ? (previewForecastBy ?? previewForecastDeadline) : homeForecastStore.forecast?.latestBy,
+            latestProviderReset: store.isPreview ? nil : providerResetNews.latestPublicHeadline
         )
         .font(.system(size: 11))
         .lineLimit(1)
@@ -1099,7 +1132,7 @@ struct CodexAccountManagerView: View {
                 } label: {
                     Label(language.text("新功能与设置", "What's new & settings"), systemImage: "sparkles")
                 }
-                Text(language.text("Claude 订阅账号与额度 · 重置卡临期自动使用 · 侧栏额度样式", "Claude subscriptions & limits · Reset-card expiry protection · Sidebar quota style"))
+                Text(language.text("多平台重置消息 · Magpie 额度", "Reset news · Magpie quota"))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -1197,7 +1230,8 @@ struct CodexAccountManagerView: View {
             announcementsHasMore: resetAnnouncementMonitor.announcementsHasMore,
             showsHistory: true,
             compactSummary: true,
-            accountProfiles: store.profiles
+            accountProfiles: store.profiles,
+            latestProviderReset: store.isPreview ? nil : providerResetNews.latestPublicHeadline
         )
     }
 
@@ -1654,12 +1688,25 @@ struct CodexAccountManagerView: View {
     private enum HomeAccountEntry: Identifiable {
         case codex(CodexProfile)
         case local(LocalCLIProfile)
+        case magpie(MagpieQuotaCard)
         var id: String {
             switch self {
             case .codex(let profile): return ResetCardPresentation.codexKey(profile.id)
             case .local(let profile): return ResetCardPresentation.localKey(kind: profile.kind.rawValue, profileID: profile.id)
+            case .magpie(let card): return "magpie:" + card.id
             }
         }
+    }
+
+    private enum HomeAccountIdentity: Hashable {
+        case codex(account: String, email: String)
+        case local(provider: String, fingerprint: String)
+    }
+
+    private struct HomeAccountItem: Identifiable {
+        let entry: HomeAccountEntry
+        var magpieDetails: MagpieQuotaCard? = nil
+        var id: String { entry.id }
     }
 
     private func codexCardExpiring(_ profile: CodexProfile, now: Date) -> Bool {
@@ -1672,12 +1719,88 @@ struct CodexAccountManagerView: View {
             readSucceeded: readSucceeded && profile.lastQuotaReadFailureAt == nil, now: now)
     }
 
-    private func homeAccounts(now: Date) -> [HomeAccountEntry] {
+    private var homeAccounts: [HomeAccountItem] {
         let entries =
-            presentedProfiles.filter { homeEligibility($0).isLoggedIn }.map(HomeAccountEntry.codex)
-            + localCLIAccounts.profiles.filter { homeEligibility($0).isLoggedIn }.map(HomeAccountEntry.local)
-        let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
-        return ResetCardPresentation.savedOrder(entries.map(\.id), pinnedAccountID: settings.pinnedAccountKey).compactMap { byID[$0] }
+            directReorder.preview(orderedProfiles, id: { $0.id }).map(HomeAccountEntry.codex)
+            + orderedHomeLocalProfiles.map(HomeAccountEntry.local)
+            + magpieQuotaStore.cards.map(HomeAccountEntry.magpie)
+        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = ResetCardPresentation.savedOrder(entries.map(\.id), pinnedAccountID: settings.pinnedAccountKey).compactMap { byID[$0] }
+        var nativeRepresentatives: [HomeAccountIdentity: HomeAccountEntry] = [:]
+        for entry in ordered {
+            guard let identity = homeAccountIdentity(entry) else { continue }
+            let existing = nativeRepresentatives[identity]
+            if existing == nil || (existing?.id != settings.pinnedAccountKey && isCurrentHomeAccount(entry)) {
+                nativeRepresentatives[identity] = entry
+            }
+        }
+        var seenIDs = Set<String>()
+        let unique = ordered.filter { entry in
+            guard seenIDs.insert(entry.id).inserted else { return false }
+            guard let identity = homeAccountIdentity(entry) else { return true }
+            return nativeRepresentatives[identity]?.id == entry.id
+        }
+
+        let nativeByLogin = Dictionary(grouping: unique.compactMap { entry in
+            homeLoginFingerprint(entry).map { (key: $0, id: entry.id) }
+        }, by: \.key)
+        let magpieByLogin = Dictionary(grouping: magpieQuotaStore.cards.compactMap { card in
+            card.homeLoginFingerprint.map { (key: $0, card: card) }
+        }, by: \.key)
+        var detailsByID: [String: MagpieQuotaCard] = [:]
+        for (key, records) in nativeByLogin where records.count == 1 {
+            guard let mirrors = magpieByLogin[key], mirrors.count == 1 else { continue }
+            // Same login can have distinct provider scopes. Group the display only;
+            // keep the original quotas, timestamps and account actions separate.
+            detailsByID[records[0].id] = mirrors[0].card
+        }
+        let groupedIDs = Set(detailsByID.values.map(\.id))
+        return unique.compactMap { entry in
+            if case .magpie(let card) = entry, groupedIDs.contains(card.id) { return nil }
+            return HomeAccountItem(entry: entry, magpieDetails: detailsByID[entry.id])
+        }
+    }
+
+    private func isCurrentHomeAccount(_ entry: HomeAccountEntry) -> Bool {
+        switch entry {
+        case .codex(let profile): return profile.id == store.selectedMonitorProfileID
+        case .local(let profile): return profile.isDefault
+        case .magpie: return false
+        }
+    }
+
+    private func homeAccountIdentity(_ entry: HomeAccountEntry) -> HomeAccountIdentity? {
+        switch entry {
+        case .codex(let profile):
+            guard let snapshot = profile.lastSnapshot, snapshot.quotaReadSucceeded == true,
+                profile.lastQuotaReadFailureAt == nil, let accountID = snapshot.accountID,
+                profile.matchesVerifiedRecordedIdentity(email: snapshot.email, accountID: accountID)
+            else { return nil }
+            return .codex(account: accountID, email: profile.recordedAccountKey)
+        case .local(let profile):
+            guard let result = localCLIAccounts.quotas[profile.id], result.state == .available,
+                !localCLIAccounts.stale.contains(profile.id), let fingerprint = result.identityFingerprint,
+                fingerprint.utf8.count == 64,
+                fingerprint.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+            else { return nil }
+            return .local(provider: profile.kind.rawValue, fingerprint: fingerprint)
+        case .magpie:
+            return nil
+        }
+    }
+
+    private func homeLoginFingerprint(_ entry: HomeAccountEntry) -> String? {
+        switch homeAccountIdentity(entry) {
+        case .codex(_, let email):
+            return MagpieAccountReader.homeLoginFingerprint(provider: "codex", user: email)
+        case .local(let provider, let fingerprint) where provider == LocalCLIKind.antigravity.rawValue:
+            guard case .local(let profile) = entry,
+                localCLIAccounts.quotas[profile.id]?.messageCode != "local_cli_antigravity_cached_quota"
+            else { return nil }
+            return fingerprint
+        default:
+            return nil
+        }
     }
 
     private func homeEligibility(_ profile: CodexProfile) -> HomeLoginEligibility {
@@ -1746,7 +1869,7 @@ struct CodexAccountManagerView: View {
         }
     }
 
-    private func homeLocalAccountCard(_ profile: LocalCLIProfile) -> some View {
+    private func homeLocalAccountCard(_ profile: LocalCLIProfile, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if homeEligibility(profile) == .temporarilyUnavailable {
                 Text(language.text("暂时无法刷新", "Temporarily unable to refresh"))
@@ -1764,7 +1887,10 @@ struct CodexAccountManagerView: View {
                     setupGuideEventID = nil
                     setupGuideManualStep = .runtime
                     isSetupGuidePresented = true
-                })
+                },
+                homeQuotaOverride: profile.kind == .antigravity
+                    ? AnyView(homeAntigravityQuota(homeAntigravityWindows(profile, now: now), now: now)) : nil
+            )
         }
         .onDrag {
             let key = localCLIHomeKey(profile)
@@ -1816,86 +1942,233 @@ struct CodexAccountManagerView: View {
     }
 
     private var homeUnifiedAccounts: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 6) {
-                AccountToolbar {
-                    HStack(spacing: 8) {
-                        HomeSectionToggle(
-                            title: language.text("Codex 账号", "Codex accounts"), systemImage: "person.2",
-                            fillsWidth: false, language: language, isExpanded: $homeAccountsExpanded
-                        )
+        let title = language.text("账号与额度", "Accounts and limits")
+        let accounts = homeAccounts
+        return VStack(alignment: .leading, spacing: 6) {
+            AccountToolbar {
+                HStack(spacing: 8) {
+                    HomeSectionToggle(title: title, systemImage: "person.2", fillsWidth: false, language: language, isExpanded: $homeAccountsExpanded)
                         .font(.headline)
-                        Text("\(presentedProfiles.count)").font(.caption).foregroundStyle(.secondary)
-                        resetCreditAutoSettingsButton
-                    }
-                } actions: {
-                    HStack(spacing: 8) {
-                        accountOrderButton
-                        reloginAccountsMenu
-                        accountLayoutPicker
-                        Button {
-                            openPrimaryGuide()
-                        } label: {
-                            Label(language.text("添加账号", "Add account"), systemImage: "plus")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
+                    Text("\(accounts.count)").font(.caption).foregroundStyle(.secondary)
+                    resetCreditAutoSettingsButton
                 }
-                if homeAccountsExpanded {
-                    if presentedProfiles.isEmpty {
-                        emptyHomeAccounts
-                    } else {
-                        VStack(spacing: 0) {
-                            TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                                let profiles = directReorder.preview(orderedProfiles, id: { $0.id })
-                                profilesLayout {
-                                    ForEach(profiles) { profile in
-                                        codexAccountRow(
-                                            profile, index: profiles.firstIndex(where: { $0.id == profile.id }) ?? 0,
-                                            now: presentationPreviewDate ?? timeline.date)
-                                    }
-                                }
+            } actions: {
+                HStack(spacing: 8) {
+                    accountOrderButton
+                    reloginAccountsMenu
+                    accountLayoutPicker
+                    if !store.isPreview && (magpieQuotaStore.unavailable || !magpieQuotaStore.cards.isEmpty) {
+                        Button {
+                            Task { await magpieQuotaStore.refresh() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(WorkspaceQuietButtonStyle())
+                        .help(language.text("刷新 Magpie 额度", "Refresh Magpie limits"))
+                        .accessibilityLabel(language.text("刷新 Magpie 额度", "Refresh Magpie limits"))
+                    }
+                    Button {
+                        openPrimaryGuide()
+                    } label: {
+                        Label(language.text("添加账号", "Add account"), systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+            if homeAccountsExpanded {
+                if magpieQuotaStore.unavailable && magpieQuotaStore.cards.isEmpty {
+                    Text(language.text("暂时无法读取 Magpie 额度", "Magpie limits are temporarily unavailable"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if accounts.isEmpty {
+                    emptyHomeAccounts
+                } else {
+                    TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                        profilesLayout {
+                            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
+                                homeAccount(account, index: index, now: presentationPreviewDate ?? timeline.date)
                             }
                         }
-                        .background {
-                            if displayedAccountLayout == .rows {
-                                WorkspaceGlassSurface(cornerRadius: 9)
-                            }
+                    }
+                    .background {
+                        if displayedAccountLayout == .rows {
+                            WorkspaceGlassSurface(cornerRadius: 9)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: displayedAccountLayout == .rows ? 9 : 0))
-                        .overlay {
-                            if displayedAccountLayout == .rows {
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(FixedVisualPalette.cardStroke(colorScheme, elevated: false), lineWidth: 0.7)
-                                    .allowsHitTesting(false)
-                            }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: displayedAccountLayout == .rows ? 9 : 0))
+                    .overlay {
+                        if displayedAccountLayout == .rows {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(FixedVisualPalette.cardStroke(colorScheme, elevated: false), lineWidth: 0.7)
+                                .allowsHitTesting(false)
                         }
                     }
                 }
             }
-            .homeResizable(.accounts, title: language.text("Codex 账号", "Codex accounts"), language: language, expanded: homeAccountsExpanded, minimumWidth: 420)
-            if !localCLIAccounts.profiles.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    HomeSectionToggle(
-                        title: language.text("其他 CLI", "Other CLIs"), systemImage: "terminal",
-                        language: language, isExpanded: $homeLocalCLIExpanded
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.top, 5)
-                    if homeLocalCLIExpanded {
-                        (displayedAccountLayout == .cards
-                            ? AnyLayout(AccountCardGridLayout(minimumWidth: 285))
-                            : AnyLayout(VStackLayout(spacing: 8))) {
-                                ForEach(orderedHomeLocalProfiles) { profile in
-                                    homeLocalAccountCard(profile)
-                                }
-                            }
-                    } else {
-                        homeLocalCLICompactStrip
+        }
+        .homeResizable(.accounts, title: title, language: language, expanded: homeAccountsExpanded, minimumWidth: 420)
+        .task {
+            guard !store.isPreview else { return }
+            await magpieQuotaStore.refresh()
+        }
+    }
+
+    @ViewBuilder private func homeAccount(_ item: HomeAccountItem, index: Int, now: Date) -> some View {
+        if let card = item.magpieDetails {
+            VStack(alignment: .leading, spacing: 0) {
+                homeAccountBody(item.entry, index: index, now: now)
+                DisclosureGroup {
+                    homeMagpieQuota(card, now: now).padding(.top, 4)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(language.text("Magpie 额度", "Magpie limits"))
+                        Text(homeMagpieReadStatus(card)).lineLimit(1)
                     }
                 }
-                .homeResizable(.localCLI, title: language.text("其他 CLI", "Other CLIs"), language: language, expanded: homeLocalCLIExpanded, minimumWidth: 300)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+            }
+        } else {
+            homeAccountBody(item.entry, index: index, now: now)
+        }
+    }
+
+    @ViewBuilder private func homeAccountBody(_ entry: HomeAccountEntry, index: Int, now: Date) -> some View {
+        switch entry {
+        case .codex(let profile):
+            codexAccountRow(profile, index: index, now: now)
+        case .local(let profile):
+            homeLocalAccountCard(profile, now: now)
+        case .magpie(let card):
+            homeMagpieAccount(card, now: now)
+        }
+    }
+
+    private func homeMagpieAccount(_ card: MagpieQuotaCard, now: Date) -> some View {
+        Group {
+            if displayedAccountLayout == .rows {
+                HStack(alignment: .center, spacing: 14) {
+                    homeMagpieIdentity(card)
+                        .frame(minWidth: 150, maxWidth: 220, alignment: .leading)
+                    homeMagpieQuota(card, now: now)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    homeMagpieIdentity(card)
+                    homeMagpieQuota(card, now: now)
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if displayedAccountLayout == .cards { WorkspaceGlassSurface(cornerRadius: 9) }
+        }
+        .overlay(alignment: .bottom) {
+            if displayedAccountLayout == .rows {
+                Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 0.5).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func homeMagpieIdentity(_ card: MagpieQuotaCard) -> some View {
+        HStack(spacing: 8) {
+            ProviderMark(providerID: card.providerID, slot: .list)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: card.title).font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1).help(card.title)
+                Text(homeMagpieReadStatus(card))
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func homeMagpieReadStatus(_ card: MagpieQuotaCard) -> String {
+        guard let readAt = card.readAt else { return language.text("读取时间未知", "Read time unknown") }
+        let title =
+            magpieQuotaStore.unavailable || card.isPrevious
+            ? language.text("上次读数 ", "Previous reading ") : language.text("读取于 ", "Read ")
+        return title + language.dateTime(readAt)
+    }
+
+    private func homeMagpieQuota(_ card: MagpieQuotaCard, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if ["antigravity", "agy-cli"].contains(card.providerID) {
+                let current = !card.isPrevious && !magpieQuotaStore.unavailable
+                homeAntigravityQuota(
+                    card.windows.compactMap { window in
+                        HomeAntigravityQuotaWindow(
+                            pool: window.pool, title: window.title, remaining: current ? window.remainingPercent : nil, resetsAt: window.resetAt)
+                    }, now: now)
+            } else if card.windows.isEmpty {
+                HStack(spacing: 6) {
+                    QuotaPercentageRing(percent: nil, diameter: 36)
+                    Text(language.text("额度未提供", "Quota unavailable"))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), alignment: .topLeading)], alignment: .leading, spacing: 5) {
+                    ForEach(Array(card.windows.enumerated()), id: \.offset) { _, window in
+                        let expired = window.resetAt.map { $0 <= now } ?? false
+                        CompactQuotaView(
+                            title: window.title + (window.unlimited ? " · " + language.text("不限", "Unlimited") : (window.detail.map { " · " + $0 } ?? "")),
+                            remaining: expired ? nil : window.remainingPercent,
+                            reset: window.resetAt, horizontalDetails: true
+                        )
+                    }
+                }
+            }
+            if let balance = card.balance {
+                Text(language.text("余额 ", "Balance ") + balance).font(.caption.monospacedDigit())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func homeAntigravityWindows(_ profile: LocalCLIProfile, now: Date) -> [HomeAntigravityQuotaWindow] {
+        guard let result = localCLIAccounts.quotas[profile.id] else { return [] }
+        let current =
+            result.state == .available && !localCLIAccounts.stale.contains(profile.id)
+            && ResetCardPresentation.isFresh(result.fetchedAt, now: now) && result.messageCode != "local_cli_antigravity_cached_quota"
+        if !result.quotaObservations.isEmpty {
+            return result.quotaObservations.filter { $0.scope == .shared }.compactMap { window in
+                HomeAntigravityQuotaWindow(
+                    pool: window.sharedPool, title: window.label, windowSeconds: window.windowSeconds,
+                    remaining: current ? window.remainingPercent : nil, resetsAt: window.resetsAt)
+            }
+        }
+        return result.windows.filter { $0.scope == .shared }.compactMap { window in
+            HomeAntigravityQuotaWindow(
+                pool: window.sharedPool, title: window.label, remaining: current ? 100 - window.usedPercent : nil, resetsAt: window.resetsAt)
+        }
+    }
+
+    private func homeAntigravityQuota(_ windows: [HomeAntigravityQuotaWindow], now: Date) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(HomeAntigravityQuotaWindow.Pool.allCases, id: \.self) { pool in
+                let group = windows.filter { $0.pool == pool }
+                let active = HomeAntigravityQuotaWindow.limitingWindow(in: group, now: now)
+                let activeTitle = active.flatMap { $0.title.isEmpty ? nil : $0.title } ?? language.text("额度", "Quota")
+                let details = group.filter { $0 != active }.map { window in
+                    let title = window.title.isEmpty ? language.text("额度", "Quota") : window.title
+                    let value = QuotaAvailabilityPresentation.percentText(window.currentRemaining(now: now))
+                    return title + " " + value + (window.resetsAt.map { " · " + language.dateTime($0) } ?? "")
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(pool.rawValue).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                    CompactQuotaView(
+                        title: activeTitle,
+                        remaining: active?.currentRemaining(now: now), reset: active?.resetsAt, horizontalDetails: true
+                    )
+                    if !details.isEmpty {
+                        Text(details.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
+                            .lineLimit(1).help(details.joined(separator: "\n"))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
     }
@@ -1912,22 +2185,8 @@ struct CodexAccountManagerView: View {
             keys.contains(candidate) && seen.insert(candidate).inserted
         }
         let ordered = saved + keys.filter { !saved.contains($0) }
-        let orderedProfiles = ResetCardPresentation.savedOrder(ordered, pinnedAccountID: settings.pinnedAccountKey)
+        return ResetCardPresentation.savedOrder(ordered, pinnedAccountID: settings.pinnedAccountKey)
             .compactMap { byKey[$0] }
-        return orderedProfiles.filter(homeLocalHasQuotaData)
-            + orderedProfiles.filter { !homeLocalHasQuotaData($0) }
-    }
-
-    private func homeLocalHasQuotaData(_ profile: LocalCLIProfile) -> Bool {
-        guard let result = localCLIAccounts.quotas[profile.id] else { return false }
-        return result.windows.contains { $0.usedPercent.isFinite }
-            || result.balance?.isFinite == true
-    }
-
-    private var homeQuotaOrderedLocalKinds: [LocalCLIKind] {
-        let kinds = homeOrderedKinds.filter { !localCLIAccounts.profiles(for: $0).isEmpty }
-        let withQuota = Set(kinds.filter { localCLIAccounts.profiles(for: $0).contains(where: homeLocalHasQuotaData) })
-        return kinds.filter { withQuota.contains($0) } + kinds.filter { !withQuota.contains($0) }
     }
 
     private func localCLIHomeKey(_ profile: LocalCLIProfile) -> String {
@@ -1956,74 +2215,6 @@ struct CodexAccountManagerView: View {
     private func localHomeDisplayNumber(for profile: LocalCLIProfile) -> String? {
         guard let index = orderedHomeLocalProfiles.firstIndex(where: { $0.id == profile.id }) else { return nil }
         return String(format: "%02d", presentedProfiles.count + index + 1)
-    }
-
-    private var homeLocalCLICompactStrip: some View {
-        AccountCardGridLayout(minimumWidth: 285) {
-            ForEach(homeQuotaOrderedLocalKinds) { kind in
-                Button {
-                    openLocalCLITab(kind)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            LocalCLIIcon(kind: kind).frame(width: 18, height: 18)
-                            Text(kind.displayName).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 3)
-                            let profiles = localCLIAccounts.profiles(for: kind)
-                            if profiles.count > 1 {
-                                Text(language.text("\(profiles.count) 个账号", "\(profiles.count) accounts"))
-                            } else if profiles.first.flatMap({ localCLIAccounts.quotas[$0.id]?.windows.first }) == nil,
-                                profiles.first.flatMap({ localCLIAccounts.quotas[$0.id]?.balance }) == nil
-                            {
-                                Text(language.text("额度未知", "Limits unknown"))
-                            }
-                        }
-                        let profiles = localCLIAccounts.profiles(for: kind)
-                        if profiles.count == 1,
-                            let window = localCLIAccounts.quotas[profiles[0].id]?.windows.first
-                        {
-                            HStack(spacing: 8) {
-                                Text(language.text("已用", "Used"))
-                                QuotaPercentageRing(
-                                    percent: window.usedPercent, diameter: 34, tint: .secondary,
-                                    accessibilityTitle: language.text("已用额度", "Used quota"))
-                                Text(language.text("剩余", "Left"))
-                                QuotaPercentageRing(percent: 100 - window.usedPercent, diameter: 34)
-                            }
-                            Text(
-                                window.resetsAt.map {
-                                    language.text("重置 ", "Resets ") + language.dateTime($0)
-                                } ?? language.text("重置 —", "Reset —")
-                            )
-                            .lineLimit(1)
-                            if let result = localCLIAccounts.quotas[profiles[0].id],
-                                let balance = LocalCLIAccountPresentation.balanceText(kind: kind, result: result, language: language)
-                            {
-                                Text(LocalCLIAccountPresentation.balanceTitle(kind: kind, language: language) + " " + balance).lineLimit(1)
-                            }
-                        } else if profiles.count == 1, let result = localCLIAccounts.quotas[profiles[0].id] {
-                            if let balance = LocalCLIAccountPresentation.balanceText(kind: kind, result: result, language: language) {
-                                Text(LocalCLIAccountPresentation.balanceTitle(kind: kind, language: language) + " " + balance)
-                                    .lineLimit(1)
-                            }
-                            if let reset = result.periodResetsAt {
-                                Text(language.text("重置 ", "Resets ") + language.dateTime(reset)).lineLimit(1)
-                            }
-                        }
-                    }
-                    .padding(.top, 10)
-                    .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 0.5) }
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(language.text("打开 \(kind.displayName) 的完整额度", "Open full usage for \(kind.displayName)"))
-            }
-        }
-        .padding(.horizontal, 2)
     }
 
     @ViewBuilder
@@ -3395,6 +3586,76 @@ struct CodexAccountManagerView: View {
             return store.snapshot.sevenDayQuota?.resetsAt
         }
         return profile.lastSnapshot?.sevenDay?.resetsAt
+    }
+}
+
+private struct HomeAntigravityQuotaWindow: Equatable {
+    enum Pool: String, CaseIterable {
+        case claudeAndGPT = "Claude + GPT"
+        case gemini = "Gemini"
+
+        static func recognized(_ raw: String) -> Self? {
+            switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "claude & gpt", "claude + gpt", "claude and gpt", "claude and gpt models": return .claudeAndGPT
+            case "gemini", "gemini models": return .gemini
+            default: return nil
+            }
+        }
+    }
+
+    let pool: Pool
+    let title: String
+    private let windowSeconds: Int64?
+    private let remaining: Double?
+    let resetsAt: Date?
+
+    init?(pool rawPool: String?, title rawTitle: String, windowSeconds: Int64? = nil, remaining: Double?, resetsAt: Date?) {
+        let label = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let titled = Self.canonicalTitle(label)
+        // Unscoped fallback accepts only exact pool names or their actual
+        // window labels. An independent model name cannot become a pool.
+        guard let pool = rawPool != nil ? rawPool.flatMap(Pool.recognized) : titled?.pool else { return nil }
+        self.pool = pool
+        let windowLabel = titled?.pool == pool ? titled?.window ?? "" : label
+        let span = windowSeconds ?? Self.seconds(for: windowLabel)
+        self.windowSeconds = span
+        title = span == 18_000 ? "5h" : span == 604_800 ? "7d" : windowLabel
+        self.remaining = remaining
+        self.resetsAt = resetsAt
+    }
+
+    func currentRemaining(now: Date) -> Double? {
+        guard let remaining, remaining.isFinite, (0...100).contains(remaining), resetsAt.map({ $0 > now }) ?? true else { return nil }
+        return remaining
+    }
+
+    static func limitingWindow(in windows: [Self], now: Date) -> Self? {
+        windows.compactMap { window in window.currentRemaining(now: now).map { (window, $0) } }.min {
+            ($0.1, $0.0.windowSeconds ?? .max, $0.0.resetsAt ?? .distantFuture)
+                < ($1.1, $1.0.windowSeconds ?? .max, $1.0.resetsAt ?? .distantFuture)
+        }?.0
+    }
+
+    private static func canonicalTitle(_ label: String) -> (pool: Pool, window: String)? {
+        if let pool = Pool.recognized(label) { return (pool, "") }
+        let parts = label.components(separatedBy: " · ")
+        if parts.count == 2, let pool = Pool.recognized(parts[0]), seconds(for: parts[1]) != nil {
+            return (pool, parts[1])
+        }
+        for suffix in [" 5h", " 7d"] where label.lowercased().hasSuffix(suffix) {
+            if let pool = Pool.recognized(String(label.dropLast(suffix.count))) {
+                return (pool, String(suffix.dropFirst()))
+            }
+        }
+        return nil
+    }
+
+    private static func seconds(for window: String) -> Int64? {
+        switch window.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "5h", "5 hours", "5-hour", "5 小时": return 18_000
+        case "7d", "7 days", "7-day", "7 天", "weekly": return 604_800
+        default: return nil
+        }
     }
 }
 

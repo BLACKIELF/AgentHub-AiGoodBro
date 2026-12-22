@@ -26,8 +26,8 @@ struct NewFeatureUpdateView: View {
                         .font(.system(size: 20, weight: .semibold))
                     Text(
                         language.text(
-                            "统计显示修复、反代停止与确认强制退出。",
-                            "Statistics display fixes, responsive proxy stopping and confirmed force quit.")
+                            "反重力双额度环、成本币种切换和更清晰的图标。",
+                            "Two Antigravity quota rings, cost currency selection, and sharper icons.")
                     )
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
@@ -77,6 +77,13 @@ struct NewFeatureSetupControls: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 featureHeading(language.text("本次更新", "What's new"), symbol: "arrow.triangle.2.circlepath")
+                Text(
+                    language.text(
+                        "主页的反重力账号可查看 Claude + GPT 和 Gemini 两组额度。用量统计的成本估算可切换 RMB 或 USD。重置区显示最新公开公告，Magpie 额度沿用其上次读数。",
+                        "Antigravity accounts show separate Claude + GPT and Gemini quota rings. Estimated usage cost can be displayed in RMB or USD. The reset area shows the latest public notice, and Magpie quotas use its last reading."
+                    )
+                )
+                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(
                     language.text(
                         "修复主页历史统计被合法记录阻断、使用时长不显示的问题。同一数据来源正在更新时保留上次图表并标明状态；切换来源后清除旧图，继续以 Token Monitor 的实际数据为准。",

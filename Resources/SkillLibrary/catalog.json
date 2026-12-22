@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": "1014v1",
-  "updatedAt": "2026-10-14",
+  "revision": "1029v1",
+  "updatedAt": "2026-10-29",
   "items": [
     {
       "id": "oracle",
@@ -261,6 +261,50 @@
       "copyText": "请只读介绍 AIHOT（https://github.com/KKKKhazix/AIHOT）及其官方演示 aihot.news，说明开源行业热点网站框架如何聚合资讯、合并重复事件并生成热点与日报/周报/月报。区分公开代码与不随仓库提供的私有信源、运营数据；不要声称支持 Codex 重置监控或模型榜。\n\n只给了解建议，不安装、不部署、不接入模型 API，也不读取密钥或发送内容。说明自建需要 Docker、Node.js 24、数据库与模型 API，以及 MIT 代码许可和 AIHOT 品牌名、Logo 的使用边界。",
       "sourceURL": "https://github.com/KKKKhazix/AIHOT",
       "sourceLabel": "AIHOT 官方项目 · MIT 代码许可"
+    },
+    {
+      "id": "wechat-local-vault",
+      "kind": "skill",
+      "title": {
+        "zh": "微信 · 本地资料库",
+        "en": "WeChat · Local vault"
+      },
+      "purpose": {
+        "zh": "聊天检索",
+        "en": "Search chats"
+      },
+      "summary": {
+        "zh": "本地检索聊天、联系人、朋友圈与收藏，支持 Mac 和指定 Windows 环境。",
+        "en": "Search local chats, contacts, Moments and Favorites on Mac and supported Windows setups."
+      },
+      "symbol": "bubble.left.and.bubble.right",
+      "icon": "💬",
+      "skillDirectory": null,
+      "skillNames": [
+        "yichen-wechat-local-vault"
+      ],
+      "appBundleIDs": [],
+      "category": "工作台",
+      "tags": [
+        "Skill",
+        "微信",
+        "本地数据"
+      ],
+      "updatedAt": "2026-10-29",
+      "verification": "已核对 mcncarl/yichen-skills 的 ed6200f 提交。Mac 支持全量和增量解析；Windows 支持所选账号本地库采集、认证解密及离线查询，收藏和朋友圈正文复用包内函数。Windows 上游实测为 Windows 11 ARM64 上的 AMD64 微信 4.1.15.56；本机保留定制的合并版合成回归 125 项通过、3 项跳过；这不是官方原版或 Windows 实机验收。全量仅指已同步到电脑的数据；媒体文件还原和三个搜索索引的校验缺口另计。",
+      "prerequisites": [
+        "仅处理本人拥有或获授权访问的本地微信数据。",
+        "Mac 使用独立 Python 环境；Windows 本机采集须在适配的 Windows 客户端环境运行。",
+        "项目为个人学习与非商业用途许可；商用或重新打包须先取得作者书面授权。"
+      ],
+      "steps": [
+        "阅读官方 README 和对应系统说明，核对版本、现有安装与许可。",
+        "将安装指令交给 Codex，仅安装或更新 yichen-wechat-local-vault；先复用已有定制。",
+        "实际查询时再明确账号、会话和时间范围，先验证数据新鲜度，再在本地检索或导出。"
+      ],
+      "copyText": "请从 https://github.com/mcncarl/yichen-skills/tree/main/yichen-wechat-local-vault 阅读官方 README、SKILL.md 和许可，仅安装或更新 yichen-wechat-local-vault。先检查同名安装，已有可用版本优先复用；更新前比较差异、备份并保留本机定制，不覆盖其他 Skill。\n\n核对当前系统：Mac 使用其本地库流程；Windows 本机采集使用 windows 子命令，离线查询使用 snapshot，不能串用账号或系统配置。安装后做不访问真实聊天数据的格式和命令验证。安装本身不授权读取聊天、抓取密钥、重签或启动微信、上传数据，也不授权修改认证或全局安全配置；实际读取按后续明确任务范围执行。项目限个人学习及非商业用途，商用或重新打包须先取得作者书面授权。",
+      "sourceURL": "https://github.com/mcncarl/yichen-skills/tree/main/yichen-wechat-local-vault",
+      "sourceLabel": "逸尘 · 官方项目与安装说明"
     }
   ]
 }

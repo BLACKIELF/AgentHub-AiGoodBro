@@ -35,6 +35,7 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
 
     private static let notificationIdentifierPrefix = "com.blackielf.codex-account-manager-next.low-quota."
     private static let resetIdentifierPrefix = "com.blackielf.codex-account-manager-next.reset."
+    private static let quotaWindowThread = "AiGoodBro.quota-window"
     static let integrationPingPrefix = "com.blackielf.codex-account-manager-next.integration-ping."
 
     private let center: UNUserNotificationCenter
@@ -164,9 +165,11 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
             Self.completeOnMain(.failure(.invalidQuotaData), completion: completion)
             return
         }
+        let thread: String
+        if case .quotaReset = event { thread = Self.quotaWindowThread } else { thread = "" }
         submitReset(
             identifier: Self.resetIdentifierPrefix + eventID.uuidString,
-            title: payload.title, body: payload.body, shouldSend: shouldSend, completion: completion)
+            title: payload.title, body: payload.body, thread: thread, shouldSend: shouldSend, completion: completion)
     }
 
     private static func officialPayload(_ event: CodexQuotaEvent, language: WidgetLanguage, now: Date = Date()) -> Payload? {
@@ -230,6 +233,7 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
 
     private func submitReset(
         identifier: String, title: String, body: String,
+        thread: String = "",
         shouldSend: @escaping @MainActor () -> Bool = { true },
         completion: @escaping (Result<SubmissionReceipt, ServiceError>) -> Void
     ) {
@@ -259,6 +263,7 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
                         content.title = title
                         content.body = MessageNoticeFormat.withFooter(body)
                         content.sound = nil
+                        content.threadIdentifier = thread
                         center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { error in
                             Self.completeOnMain(error == nil ? .success(.init(identifier: identifier)) : .failure(.notificationSubmissionFailed), completion: completion)
                         }
@@ -273,11 +278,15 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let options: UNNotificationPresentationOptions =
-            notification.request.identifier.hasPrefix(Self.notificationIdentifierPrefix)
-                || notification.request.identifier.hasPrefix(Self.resetIdentifierPrefix)
-                || notification.request.identifier.hasPrefix(Self.integrationPingPrefix) ? [.banner, .list] : []
+        let options = Self.foregroundPresentation(identifier: notification.request.identifier, thread: notification.request.content.threadIdentifier)
         Self.completeOnMain(options, completion: completionHandler)
+    }
+
+    private static func foregroundPresentation(identifier: String, thread: String) -> UNNotificationPresentationOptions {
+        if identifier.hasPrefix(resetIdentifierPrefix), thread == quotaWindowThread { return [.list] }
+        if identifier.hasPrefix(notificationIdentifierPrefix) || identifier.hasPrefix(resetIdentifierPrefix)
+            || identifier.hasPrefix(integrationPingPrefix) { return [.banner, .list] }
+        return []
     }
 
     static func selfTest() -> Bool {
@@ -285,6 +294,13 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
         func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
             if !condition() { failures.append(message) }
         }
+
+        expect(foregroundPresentation(identifier: resetIdentifierPrefix + "example", thread: quotaWindowThread) == [.list],
+            "quota notifications cover the active workspace")
+        expect(foregroundPresentation(identifier: resetIdentifierPrefix + "example", thread: "") == [.banner, .list],
+            "unrelated reset notifications should keep their banners")
+        expect(foregroundPresentation(identifier: "other.example", thread: quotaWindowThread).isEmpty,
+            "unknown notifications should not present in the workspace")
 
         let chinese = payload(fiveHourRemainingPercent: 4.6, sevenDayRemainingPercent: 12.4, language: .zh)
         expect(chinese?.title == "额度较低", "Chinese title is not fixed")

@@ -28,6 +28,11 @@ enum MessageChannelsControllerSelfTest {
             defer { lock.unlock() }
             return sent.last
         }
+        func requests(to path: String) -> [URLRequest] {
+            lock.lock()
+            defer { lock.unlock() }
+            return sent.filter { $0.url?.path == path }
+        }
         func hasPending(_ path: String) -> Bool {
             lock.lock()
             defer { lock.unlock() }
@@ -244,9 +249,11 @@ enum MessageChannelsControllerSelfTest {
         defer { personalDefaults.removePersistentDomain(forName: suite + ".personal") }
         let ledgerDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("wechat-controller-" + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: ledgerDirectory) }
+        let ledger = WeChatBotEventLedger(directory: ledgerDirectory)
+        let owner = "synthetic-bot\u{0}scanner@im.wechat"
         let dedicatedThread = UUID().uuidString
-        var creationCount = 0
-        var pendingCreation: CheckedContinuation<WeChatCodexThreadCreation, Never>?
+        _ = try! ledger.reserveConversation(owner: owner)
+        try! ledger.bindConversation(owner: owner, threadID: dedicatedThread)
         var conversationStarts = 0
         var activeTurn = UUID().uuidString
         var turnComplete = false
@@ -279,12 +286,8 @@ enum MessageChannelsControllerSelfTest {
         let personal = MessageChannelsController(
             defaults: personalDefaults, storage: personalStorage,
             transport: { personalHTTP }, personalTransport: { personalHTTP },
-            botLedger: WeChatBotEventLedger(directory: ledgerDirectory),
+            botLedger: ledger,
             conversationFactory: { WeChatCodexConversation(connection: dedicatedConnection, pollIntervalNanoseconds: 1_000_000) })
-        personal.onCreatePersonalChat = { _ in
-            creationCount += 1
-            return await withCheckedContinuation { pendingCreation = $0 }
-        }
         personal.onPersonalBotCommand = { $0 == "/状态" ? "synthetic cached status" : nil }
         defer {
             personal.stop()
@@ -515,43 +518,30 @@ enum MessageChannelsControllerSelfTest {
             ]
             return String(data: try! JSONSerialization.data(withJSONObject: value), encoding: .utf8)!
         }
-        // First text reserves one creation. A second incoming text while it is
-        // held must not create or submit another conversation.
+        // An unselected chat replies with guidance, even if an older dedicated chat is saved.
         spin { personalHTTP.hasPending("/ilink/bot/getupdates") }
-        personalHTTP.completeAll(responseBody: ordinary("ordinary-one"))
-        spin { pendingCreation != nil }
-        expect(creationCount == 1 && conversationStarts == 0, "first text must reserve before submitting")
-        spin { personalHTTP.hasPending("/ilink/bot/getupdates") }
-        personalHTTP.completeAll(responseBody: ordinary("ordinary-overlap"))
-        spin { personalHTTP.lastRequest?.url?.path == "/ilink/bot/sendmessage" }
-        expect(creationCount == 1 && conversationStarts == 0, "overlapping first messages created duplicate chats")
-        personalHTTP.completeAll(responseBody: #"{"ret":0}"#)
-        pendingCreation?.resume(returning: .created(dedicatedThread))
-        pendingCreation = nil
-        spin { conversationStarts == 1 && personalHTTP.hasPending("/ilink/bot/sendmessage") }
+        let unselectedMessage = ordinary("ordinary-unselected")
+        personalHTTP.completePath("/ilink/bot/getupdates", responseBody: unselectedMessage)
+        spin { personalHTTP.hasPending("/ilink/bot/sendmessage") }
+        let replyBody = personalHTTP.requests(to: "/ilink/bot/sendmessage").last?.httpBody ?? Data()
+        let unselectedReply = String(data: replyBody, encoding: .utf8) ?? ""
         expect(
-            personal.personalAutomaticThreadID == dedicatedThread && personal.personalChatThreadID.isEmpty,
-            "automatic binding overwrote manual selection mode")
+            personal.personalChatEnabled && unselectedReply.contains("请在电脑上的微信机器人设置中选择一个 Codex 对话") && !personal.personalBotIsReplying,
+            "unselected chat did not return Codex guidance")
         expect(
-            (String(data: personalHTTP.lastRequest?.httpBody ?? Data(), encoding: .utf8) ?? "").contains("synthetic dedicated reply"),
-            "automatic conversation did not return its final answer")
-        personalHTTP.completeAll(responseBody: #"{"ret":0}"#)
-        spin { !personal.personalBotIsReplying && personalHTTP.hasPending("/ilink/bot/getupdates") }
-        personalHTTP.completeAll(responseBody: ordinary("ordinary-two"))
-        spin { conversationStarts == 2 && personalHTTP.hasPending("/ilink/bot/sendmessage") }
-        expect(creationCount == 1, "second text created a different conversation")
+            conversationStarts == 0 && personal.personalAutomaticThreadID == dedicatedThread && personal.personalChatThreadID.isEmpty,
+            "unselected chat submitted a model turn or modified the saved Codex binding")
         expect(
-            (try? WeChatBotEventLedger(directory: ledgerDirectory).conversationID(owner: "synthetic-bot\u{0}scanner@im.wechat")) == dedicatedThread,
+            (try? WeChatBotEventLedger(directory: ledgerDirectory).conversationID(owner: owner)) == dedicatedThread,
             "dedicated binding did not survive a new ledger instance")
-        personalHTTP.completeAll(responseBody: #"{"ret":0}"#)
-        spin { !personal.personalBotIsReplying }
-        spin { personalHTTP.hasPending("/ilink/bot/getupdates") }
-        let beforeOrdinaryReplay = personalHTTP.count
-        personalHTTP.completeAll(responseBody: ordinary("ordinary-two"))
+        personalHTTP.completePath("/ilink/bot/sendmessage", responseBody: #"{"ret":0}"#)
+        spin { !personal.personalBotTasksInFlight && personalHTTP.hasPending("/ilink/bot/getupdates") }
+        let beforeOrdinaryReplay = personalHTTP.requests(to: "/ilink/bot/sendmessage").count
+        personalHTTP.completePath("/ilink/bot/getupdates", responseBody: unselectedMessage)
         settle()
         expect(
-            conversationStarts == 2 && creationCount == 1 && personalHTTP.count == beforeOrdinaryReplay,
-            "ordinary duplicate reopened conversation or called model again")
+            conversationStarts == 0 && personalHTTP.requests(to: "/ilink/bot/sendmessage").count == beforeOrdinaryReplay,
+            "ordinary duplicate sent another unselected-chat reply")
         // A retained legacy/manual selection never falls back to creating a
         // new automatic chat, and changed credential identity needs approval.
         let manualSuite = "message-manual-thread-fixture-\(UUID())"
@@ -562,15 +552,10 @@ enum MessageChannelsControllerSelfTest {
         manualDefaults.set(true, forKey: "CodexManagerNext.messageChannel.personal-wechat.enabled")
         let manualStorage = Storage()
         let manualHTTP = Transport()
-        var manualCreates = 0
         let manual = MessageChannelsController(
             defaults: manualDefaults, storage: manualStorage, transport: { manualHTTP }, personalTransport: { manualHTTP },
             botLedger: WeChatBotEventLedger(directory: ledgerDirectory.appendingPathComponent("manual")),
             conversationFactory: { WeChatCodexConversation(connection: dedicatedConnection, pollIntervalNanoseconds: 1_000_000) })
-        manual.onCreatePersonalChat = { _ in
-            manualCreates += 1
-            return .unavailable
-        }
         defer {
             manual.stop()
             manualHTTP.completeAll()
@@ -590,7 +575,7 @@ enum MessageChannelsControllerSelfTest {
             manual.personalChatNeedsConfirmation && manual.personalChatThreadID == dedicatedThread && manual.personalChatEnabled,
             "legacy manual configuration was reset rather than held for approval")
         expect(
-            manualCreates == 0 && conversationStarts == beforeManualStart,
+            conversationStarts == beforeManualStart,
             "unapproved manual thread created or submitted a Codex conversation")
         manualHTTP.completePath("/ilink/bot/sendmessage", responseBody: "{}")
         spin { !manual.personalBotTasksInFlight && manualHTTP.hasPending("/ilink/bot/getupdates") }
@@ -598,7 +583,7 @@ enum MessageChannelsControllerSelfTest {
         expect(!manual.personalChatNeedsConfirmation, "same thread could not be explicitly approved")
         manualHTTP.completePath("/ilink/bot/getupdates", responseBody: ordinary("manual-approved"))
         spin { manualHTTP.hasPending("/ilink/bot/sendmessage") }
-        expect(conversationStarts == beforeManualStart + 1 && manualCreates == 0, "approved manual thread was not submitted exactly once")
+        expect(conversationStarts == beforeManualStart + 1, "approved manual thread was not submitted exactly once")
         let heldManualTasks = Mirror(reflecting: manual).children.first { $0.label == "personalBotTasks" }?.value as? [UUID: Task<Void, Never>]
         let heldManualReply = heldManualTasks?.values.first
         let heldManualRequestCount = manualHTTP.count
@@ -615,9 +600,10 @@ enum MessageChannelsControllerSelfTest {
         manualHTTP.completePath("/ilink/bot/getupdates", responseBody: ordinary("manual-new-token"))
         spin { manualHTTP.hasPending("/ilink/bot/sendmessage") }
         expect(
-            manual.personalChatNeedsConfirmation && manual.personalChatThreadID == dedicatedThread && manualCreates == 0
+            manual.personalChatNeedsConfirmation && manual.personalChatThreadID == dedicatedThread
                 && conversationStarts == beforeManualStart + 1, "changed token reused manual approval or silently created a replacement")
-        manualHTTP.completeAll(responseBody: "{}")
+        manualHTTP.completePath("/ilink/bot/sendmessage", responseBody: "{}")
+        spin { !manual.personalBotTasksInFlight && manualHTTP.hasPending("/ilink/bot/getupdates") }
         let originalReply = String(repeating: "测", count: 3000) + "\n```swift\nlet site = \"aigoodbro.com\"\n```\n"
         let longReply = MessageChannelsController.boundedPersonalReply(originalReply)
         expect(Array(longReply.utf8) == Array(originalReply.utf8), "long bot reply changed original bytes")

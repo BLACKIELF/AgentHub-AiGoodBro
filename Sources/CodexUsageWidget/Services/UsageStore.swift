@@ -6777,10 +6777,9 @@ final class UsageStore: ObservableObject {
             self.resetQuotaEventTrackerForNotificationConfiguration()
             self.scheduleWarmUpMaintenanceTimer()
         }
-        messageChannels.onRefreshPersonalChatTargets = { [weak self] in self?.taskClient.refreshThreads() }
-        messageChannels.onCreatePersonalChat = { [weak self] admission in
-            guard let self, self.hasStarted else { return .unavailable }
-            return await self.taskClient.createPersonalWeChatThread(admission: admission)
+        messageChannels.onRefreshPersonalChatTargets = { [weak self] in
+            self?.taskClient.start(reason: .startup)
+            self?.taskClient.refreshThreads()
         }
         messageChannels.onOpenPersonalChatThread = { thread in
             guard let url = CodexSessionLink.url(threadID: thread) else { return false }
@@ -6793,7 +6792,11 @@ final class UsageStore: ObservableObject {
                 let snapshot = self.codexLiveTasks
                 let fresh = snapshot.connectionMode != .disconnected && Date().timeIntervalSince(snapshot.refreshedAt) <= 120
                 let count = snapshot.records.values.filter { $0.state == .running }.count
-                return "Codex：" + (fresh ? "已连接" : "状态待刷新") + "\n运行中：\(count) 个\n微信对话：" + (self.messageChannels.personalChatEnabled ? "已启用" : "已关闭")
+                let channel = self.messageChannels
+                let conversation = channel.personalChatEnabled
+                    ? (channel.personalChatThreadID.isEmpty ? "未选择 Codex 对话" : "已选 Codex 对话")
+                    : "已关闭"
+                return "Codex：" + (fresh ? "已连接" : "状态待刷新") + "\n运行中：\(count) 个\n微信对话：" + conversation
             case "/任务", "/tasks":
                 guard let view = self.taskWorkbench.presentation, !view.items.isEmpty else { return "当前没有可显示的任务记录；请在电脑上刷新工作台。" }
                 return "任务记录（执行与成果分开核对）：\n"
@@ -7000,6 +7003,9 @@ final class UsageStore: ObservableObject {
                     self?.taskClient.refreshThreads()
                 }
             }
+        }
+        taskClient.onRecentThreadChoices = { [weak self] choices in
+            self?.messageChannels.updatePersonalChatTargets(choices)
         }
         taskClient.onSnapshot = { [weak self] snapshot in
             guard let self else { return }
