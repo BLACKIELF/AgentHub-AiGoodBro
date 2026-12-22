@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 /// Local configuration evidence only. It never sends inference requests, changes
@@ -116,12 +117,14 @@ struct LocalCLIAuthenticationReader {
     }
 
     private static func keychainData(service: String, account: String?) -> Data? {
+        let context = LAContext()
+        context.interactionNotAllowed = true
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecMatchLimit as String: kSecMatchLimitOne,
             kSecReturnData as String: true,
-            kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail,
+            kSecUseAuthenticationContext as String: context,
         ]
         if let account { query[kSecAttrAccount as String] = account }
         var result: CFTypeRef?

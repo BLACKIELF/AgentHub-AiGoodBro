@@ -422,6 +422,7 @@ struct TokenMonitorEdgeDockAccountRow: Equatable, Identifiable {
     let isStale: Bool
     let isAvailable: Bool
     let quotaRows: [TokenMonitorEdgeDockQuotaRow]
+    var antigravity: TokenMonitorAntigravityQuota? = nil
 }
 
 /// `tokens` remains Int64. Floating point is only for costs and proportions.

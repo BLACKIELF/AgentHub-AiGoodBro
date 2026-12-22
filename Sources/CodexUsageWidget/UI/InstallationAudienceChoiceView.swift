@@ -39,10 +39,10 @@ struct InstallationAudienceChoiceView: View {
                     .foregroundStyle(FixedVisualPalette.statusInfoForeground(colorScheme))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(language.text("本次更新 · Claude 订阅账号与额度", "What's new · Claude subscriptions & limits"))
+                    Text(language.text("本次更新 · 反重力双额度环", "What's new · Two Antigravity quota rings"))
                         .font(.system(size: 12, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(language.text("还有可选设置：重置卡临期自动使用 · 侧栏额度样式", "Optional settings: Reset-card expiry protection · Sidebar quota style"))
+                    Text(language.text("成本可切换 RMB 或 USD · 多平台重置消息", "Switch costs between RMB and USD · Reset news across providers"))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

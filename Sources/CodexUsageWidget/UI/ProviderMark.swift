@@ -34,6 +34,17 @@ enum UpstreamProviderArtwork {
             .appendingPathComponent(name)
             .appendingPathExtension("svg")
         guard var artwork = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        // The web artwork uses an em-sized viewport. AppKit reads it as 1 pt,
+        // so give the native SVG representation a real viewport before SwiftUI scales it.
+        if let start = artwork.range(of: "<svg"),
+            let end = artwork[start.lowerBound...].firstIndex(of: ">")
+        {
+            let header = start.lowerBound..<end
+            let viewport = artwork[header]
+                .replacingOccurrences(of: "width=\"1em\"", with: "width=\"24\"")
+                .replacingOccurrences(of: "height=\"1em\"", with: "height=\"24\"")
+            artwork.replaceSubrange(header, with: viewport)
+        }
         if name == "gemini" {
             // CoreSVG misreads this upstream path's adjacent arc flags and
             // renders only a tiny fragment. Add separators without changing
@@ -41,11 +52,33 @@ enum UpstreamProviderArtwork {
             artwork = artwork.replacingOccurrences(of: "0 01", with: "0 0 1 ")
                 .replacingOccurrences(of: "0 00", with: "0 0 0 ")
         }
-        guard let image = NSImage(data: Data(artwork.utf8)) else { return nil }
+        guard let vector = NSImage(data: Data(artwork.utf8)) else { return nil }
+        let image = smoothRepresentation(of: vector) ?? vector
         // Upstream currentColor marks need system foreground ink in dark and light mode.
         image.isTemplate = artwork.contains("currentColor")
         cache.setObject(image, forKey: name as NSString)
         return image
+    }
+
+    private static func smoothRepresentation(of vector: NSImage) -> NSImage? {
+        let pixels = 192  // Leaves room to filter into even the 80 pt Retina editor slot.
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let canvas = CGContext(
+                data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let drawing = NSGraphicsContext(cgContext: canvas, flipped: false)
+        drawing.imageInterpolation = .high
+        canvas.setAllowsAntialiasing(true)
+        canvas.setShouldAntialias(true)
+        vector.cacheMode = .never
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = drawing
+        vector.draw(
+            in: CGRect(x: 0, y: 0, width: pixels, height: pixels),
+            from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        return canvas.makeImage().map { NSImage(cgImage: $0, size: vector.size) }
     }
 }
 
@@ -58,6 +91,8 @@ struct UpstreamProviderIcon: View {
         Image(nsImage: image)
             .renderingMode(image.isTemplate ? .template : .original)
             .resizable()
+            .interpolation(.high)
+            .antialiased(true)
             .scaledToFit()
             .foregroundStyle(monochrome ? Color.secondary : Color.primary)
             .frame(width: size, height: size)
@@ -163,7 +198,7 @@ struct AccountAvatarView: View {
         switch record.mode {
         case .image:
             if let image {
-                Image(nsImage: image).resizable().scaledToFill()
+                Image(nsImage: image).resizable().interpolation(.high).antialiased(true).scaledToFill()
             } else {
                 ProviderMark(providerID: providerID, slot: slot)
             }

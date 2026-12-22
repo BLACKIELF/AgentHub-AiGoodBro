@@ -62,11 +62,11 @@ func dateTime(_ date: Date) -> String { "unused-fixture-date" }
 struct RateWindow { let remainingPercent: Double; let resetsAt: Date? }
 struct UsageSnapshot {
  struct Account { let planType: String? }
- struct Credits { struct Detail { let expiresAt: Date? }; let resetCredits: Int?; let resetCreditDetails: [Detail]? }
  let fiveHourQuota: RateWindow?; let sevenDayQuota: RateWindow?
- let account: Account?; let credits: Credits?
+ let account: Account?; let credits: CreditsInfo?
 }
 """
+stubs += between(read("Domain/UsageModels.swift"), "struct CreditsInfo:", "struct ResetCreditDisclosure:")
 stubs += "struct PublicResetClient {\n" + public_client_values + """
 func fetch(cursor: String? = nil, timeout: TimeInterval = 20) async throws -> PublicResetPage {
     preconditionFailure("Network I/O is forbidden in this fixture")

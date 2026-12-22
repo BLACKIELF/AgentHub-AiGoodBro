@@ -111,6 +111,7 @@ def main():
             f'chatgpt_base_url="http://127.0.0.1:{server.server_port}/backend-api/"\n'
             f'model_catalog_json={json.dumps(str(catalog_path))}\n'
             'cli_auth_credentials_store="file"\n')
+        config_before = (home / "config.toml").read_bytes()
         connection = root / "connection.json"
         connection.write_text(json.dumps({
             "schemaVersion": 1, "endpoint": f"http://127.0.0.1:{server.server_port}/v1",
@@ -121,6 +122,7 @@ def main():
                "TMPDIR": temp, "LANG": "en_US.UTF-8",
                "AIGOODBRO_PROXY_CONNECTION_FILE": str(connection)}
         thread_id = None
+        recovery = "direct resume"
         for run in range(5):
             # Match Desktop's real argv, including config on both sides of
             # app-server. A bare app-server missed a provider-loss regression.
@@ -170,7 +172,7 @@ def main():
             def rpc(method, params, ident):
                 send(method, params, ident)
                 reply = until(lambda x: x.get("id") == ident)
-                assert "error" not in reply, (run, method, reply.get("error"))
+                assert "error" not in reply, (run, method, reply["error"].get("code"))
                 return reply["result"]
             try:
                 rpc("initialize", {"clientInfo": {"name": "aigoodbro_fixture", "version": "1"},
@@ -188,7 +190,24 @@ def main():
                         params.pop("config")
                     if run in (2, 4):
                         params.pop("modelProvider")
-                    result = rpc("thread/resume", {**params, "threadId": thread_id}, 2)
+                    request = {**params, "threadId": thread_id}
+                    send("thread/resume", request, 2)
+                    reply = until(lambda x: x.get("id") == 2)
+                    if run == 1 and "error" in reply:
+                        # New app-servers pin the provider at thread creation.
+                        # Only this exact refusal permits the fixture to explicitly fork.
+                        error = reply["error"]
+                        assert error["code"] == -32600
+                        assert error["data"] == {"type": "modelProviderNotConfigured", "modelProvider": "aigoodbro_local"}
+                        assert "Fork the original thread" in error["message"] and len(calls) == 1
+                        result = rpc("thread/fork", request, 6)
+                        assert result["thread"]["id"] != thread_id
+                        thread_id = result["thread"]["id"]
+                        recovery = "explicit fork after provider lock"
+                    else:
+                        assert "error" not in reply, (run, "thread/resume")
+                        result = reply["result"]
+                        assert result["thread"]["id"] == thread_id
                 assert result["modelProvider"] == ("aigoodbro_local" if run == 0 else "openai")
                 assert result["model"] == "gpt-6-sol"
                 if run > 0:
@@ -226,7 +245,8 @@ def main():
         assert all(x["model"] == "gpt-6-sol" and x.get("reasoning", {}).get("effort") == "max" for x in calls)
         assert any(marker in json.dumps(x.get("input")) for x in calls[1:])
         assert auth_path.read_bytes() == auth_before
-        print("PASS: legacy provider recovery, proxy turn, ordinary Codex resume after disable, ChatGPT workspace identity, history and model/effort retained; synthetic account only")
+        assert (home / "config.toml").read_bytes() == config_before
+        print(f"PASS: legacy provider recovery ({recovery}), proxy turn, ordinary Codex resume after disable, ChatGPT workspace identity, history and model/effort retained; synthetic account only")
     server.shutdown()
 
 

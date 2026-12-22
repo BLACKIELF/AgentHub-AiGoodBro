@@ -22,6 +22,7 @@ final class AntigravityProxyStore: ObservableObject {
     @Published private(set) var port: Int?
     @Published private(set) var issue: String?
     @Published private(set) var models: [String] = []
+    @Published private(set) var magpieScopeConfigured = false
 
     @Published private(set) var availableProviders: [AntigravityProxyProvider] = []
     @Published private(set) var authorizationUserCode: String?
@@ -143,10 +144,17 @@ final class AntigravityProxyStore: ObservableObject {
                 Task { @MainActor [weak self] in self?.exited(run: run, child: child) }
             }
             try child.run()
-            try send([
+            var startup: [String: Any] = [
                 "schemaVersion": 1, "clientKey": client, "port": Self.defaultPort,
                 "networkProxy": networkProxy, "accounts": bootstrapAccounts,
-            ])
+            ]
+            if let scopedKey = try? credentialStore.read(MagpieAccountReader.scopeCredentialKey),
+                let value = String(data: scopedKey, encoding: .utf8), Self.isValidMagpieScopeKey(value)
+            {
+                startup["magpieKey"] = value
+            }
+            try send(startup)
+            magpieScopeConfigured = startup["magpieKey"] != nil
             let output = stdout.fileHandleForReading
             outputTask = Task.detached { [weak self] in
                 var pending = Data()
@@ -187,6 +195,15 @@ final class AntigravityProxyStore: ObservableObject {
         }
     }
 
+    static func isValidMagpieScopeKey(_ value: String) -> Bool {
+        MagpieAccountReader.isValidScopeKey(value)
+    }
+
+    func saveMagpieScopeKey(_ value: String) throws {
+        guard canStart, Self.isValidMagpieScopeKey(value) else { throw AntigravityProxyFailure.invalidData }
+        try credentialStore.save(Data(value.utf8), account: MagpieAccountReader.scopeCredentialKey)
+    }
+
     func stop() {
         guard !forceTerminationRequested else { return }
         signInSession = nil
@@ -209,6 +226,7 @@ final class AntigravityProxyStore: ObservableObject {
         outputTask = nil
         port = nil
         clientKey = nil
+        magpieScopeConfigured = false
         models = []
         providerModels = [:]
         availableProviders = []

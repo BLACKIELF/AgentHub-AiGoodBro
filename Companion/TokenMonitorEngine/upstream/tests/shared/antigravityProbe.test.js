@@ -291,6 +291,31 @@ test('callLs posts JSON, returns parsed body on 200', async () => {
   }
 });
 
+test('callLs refuses oversized, interrupted and malformed responses without echoing the body', async (t) => {
+  for (const [name, reply, message] of [
+    ['oversized', (res) => {
+      res.write(Buffer.alloc(8 * 1024 * 1024));
+      res.end('x');
+    }, 'Antigravity RPC response too large'],
+    ['interrupted', (res) => {
+      res.writeHead(200, { 'content-length': '20' });
+      res.write('{', () => res.destroy());
+    }, 'Incomplete Antigravity RPC response'],
+    ['malformed', (res) => res.end('invalid-json'), 'Invalid Antigravity RPC response']
+  ]) {
+    await t.test(name, async () => {
+      const { port, close } = await startStubHttpServer((req, res) => reply(res));
+      try {
+        await assert.rejects(probe.callLs({
+          scheme: 'http', port, csrfToken: '', method: 'GetUserStatus', timeoutMs: 3000
+        }), { status: 'unavailable', message });
+      } finally {
+        await close();
+      }
+    });
+  }
+});
+
 test('callLs throws unauthorized on 401', async () => {
   const { port, close } = await startStubHttpServer((req, res) => {
     res.writeHead(401);
@@ -416,6 +441,49 @@ test('_quotaSummaryWindows maps two model groups to session and weekly windows',
   ]);
   assert.equal(windows[0].resetDescription, 'Refreshes in four hours.');
   assert.equal(windows[2].resetTime, '2026-06-15T12:52:10.000Z');
+});
+
+test('quota groups stay distinct through local normalization and Worker aggregation', async () => {
+  const { fetchAntigravityLimits } = require('../../src/shared/providers/antigravity/limits');
+  const worker = require('../../worker/src/shared/limits/core');
+  const groups = [
+    'Claude + GPT', 'Gemini 4 Argon', 'Gemini Models',
+    'Gemini with a very long group label A', 'Gemini with a very long group label B'
+  ].map((displayName, i) => ({
+    displayName,
+    buckets: [
+      { window: 'weekly', remainingFraction: i / 10 },
+      { window: '5h', disabled: i === 0, remainingFraction: 0.64, resetTime: '2026-12-23T00:00:00Z' }
+    ]
+  }));
+  const windows = probe._quotaSummaryWindows({ groups });
+  const provider = await fetchAntigravityLimits({}, { antigravityProbe: async () => ({ windows }) });
+  const result = worker.aggregateLimits([{ deviceId: 'local', limits: { providers: [provider] } }]);
+  const normalized = result.providers[0].windows;
+  assert.deepEqual(normalized.map((w) => w.label), windows.map((w) => w.name));
+  assert.deepEqual(normalized.slice(0, 6).map((w) => [w.label, w.remainingPercent]), [
+    ['Gemini 5-hour', 64], ['Gemini weekly', 20],
+    ['Gemini 4 Argon 5-hour', 64], ['Gemini 4 Argon weekly', 10],
+    ['Claude/GPT 5-hour', null], ['Claude/GPT weekly', 0]
+  ]);
+  assert.equal(normalized[4].resetsAt, '2026-12-23T00:00:00.000Z');
+  assert.equal(normalized[4].showMeter, false);
+  assert.equal(new Set(normalized.map((w) => w.label)).size, 10);
+  assert.ok(normalized.every((w) => w.label.length <= 32));
+  assert.deepEqual(normalized.slice(6).map((w) => w.kind), ['session', 'weekly', 'session', 'weekly']);
+});
+
+test('Argon is reported only when present and finite readings replace missing pool data', () => {
+  const pools = probe._collapsePools([
+    { label: 'Gemini 4 Argon', remainingFraction: null },
+    { modelId: 'MODEL_GEMINI_4_ARGON', remainingFraction: 0.7 },
+    { label: 'Gemini 4 Argon', remainingFraction: null },
+    { label: 'Claude', remainingFraction: 0.8 }
+  ]);
+  assert.deepEqual(pools.map((p) => [p.name, p.remainingFraction]), [['Claude', 0.8], ['Gemini 4 Argon', 0.7]]);
+  assert.deepEqual(probe._modelsFromConfigs([
+    { modelOrAlias: { model: 'MODEL_GEMINI_4_ARGON' }, quotaInfo: { remainingFraction: Infinity } }
+  ]), []);
 });
 
 test('_quotaSummaryWindows recognizes cadence aliases and marks disabled buckets unknown', () => {

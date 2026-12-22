@@ -11,6 +11,7 @@ struct HomeDashboardPreferences: Codable, Equatable {
     static let summaryKeys = ["totalTokens", "totalCost", "activeDays", "currentStreak", "activeTimeMs", "peakDayTokens", "favoriteModel", "messages"]
     var heatmapStart = ""
     var heatmapMetric = "cost"
+    var costCurrency = "RMB"
     var range = "30"
     var mode = "bars"
     var stackBy = "client"
@@ -21,13 +22,14 @@ struct HomeDashboardPreferences: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case heatmapStart, heatmapMetric, range, mode, stackBy, height, splitRatio, summaryWidths
+        case heatmapStart, heatmapMetric, costCurrency, range, mode, stackBy, height, splitRatio, summaryWidths
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         heatmapStart = try values.decodeIfPresent(String.self, forKey: .heatmapStart) ?? ""
         heatmapMetric = try values.decodeIfPresent(String.self, forKey: .heatmapMetric) ?? "cost"
+        costCurrency = try values.decodeIfPresent(String.self, forKey: .costCurrency) ?? "RMB"
         range = try values.decodeIfPresent(String.self, forKey: .range) ?? "30"
         mode = try values.decodeIfPresent(String.self, forKey: .mode) ?? "bars"
         stackBy = try values.decodeIfPresent(String.self, forKey: .stackBy) ?? "client"
@@ -48,6 +50,7 @@ struct HomeDashboardPreferences: Codable, Equatable {
     var isValid: Bool {
         (heatmapStart.isEmpty || TokenMonitorResponse.validDate(heatmapStart))
             && ["tokens", "cost"].contains(heatmapMetric)
+            && ["RMB", "USD"].contains(costCurrency)
             && ["7", "30", "90", "365", "all"].contains(range)
             && ["bars", "kline"].contains(mode)
             && ["client", "model"].contains(stackBy)

@@ -922,7 +922,9 @@ struct MessageCredentialRecoveryFixture {
                 allowed = $0
                 policies.append($0)
             })
-        let store = MessageChannelKeychainStore(interaction: interaction) { _, pointer in
+        let store = MessageChannelKeychainStore(interaction: interaction) { query, pointer in
+            let context = (query as NSDictionary)[kSecUseAuthenticationContext as String] as? LAContext
+            guard allowed ? context == nil : context?.interactionNotAllowed == true else { return errSecParam }
             guard allowed else { return errSecAuthFailed }
             prompts += 1
             pointer.pointee = data as CFData

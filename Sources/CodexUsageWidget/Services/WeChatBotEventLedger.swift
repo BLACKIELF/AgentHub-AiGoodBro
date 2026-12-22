@@ -13,6 +13,7 @@ final class WeChatBotEventLedger {
         var phase: Phase
         var threadID: String?
         var turnID: String?
+        var plannerSubmitted: Bool?
     }
     private struct Journal: Codable {
         let version: Int
@@ -29,11 +30,14 @@ final class WeChatBotEventLedger {
         case bound(String)
         case uncertain
     }
+    enum ConversationProvider: String {
+        case codex = "conversations-v1.json"
+        case antigravity = "antigravity-conversations-v1.json"
+    }
     private struct ConversationBinding: Codable {
         let ownerID: UUID
         var threadID: String?
     }
-    private static let conversationsFile = "conversations-v1.json"
 
     init(
         directory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -56,53 +60,59 @@ final class WeChatBotEventLedger {
 
     /// Reserve before thread/start. An interrupted creation remains uncertain,
     /// including after restart; a later message must never create another chat.
-    func reserveConversation(owner: String) throws -> ConversationReservation {
+    func reserveConversation(owner: String, provider: ConversationProvider = .codex) throws -> ConversationReservation {
         guard !owner.isEmpty, owner.utf8.count <= 1024 else { throw Failure.invalid }
         let ownerID = Self.eventID(owner: owner, messageID: "dedicated-conversation")
         return try locked {
-            var bindings = try readConversationBindings()
+            var bindings = try readConversationBindings(provider)
             if let binding = bindings.first(where: { $0.ownerID == ownerID }) {
                 return binding.threadID.map(ConversationReservation.bound) ?? .uncertain
             }
             guard bindings.count < 32 else { throw Failure.capacity }
             bindings.append(ConversationBinding(ownerID: ownerID, threadID: nil))
-            try writeBytes(JSONEncoder().encode(bindings), filename: Self.conversationsFile)
+            try writeBytes(JSONEncoder().encode(bindings), filename: provider.rawValue)
             return .create
         }
     }
 
-    func bindConversation(owner: String, threadID: String) throws {
+    func bindConversation(owner: String, threadID: String, provider: ConversationProvider = .codex) throws {
         guard !owner.isEmpty, owner.utf8.count <= 1024, UUID(uuidString: threadID) != nil else { throw Failure.invalid }
         let ownerID = Self.eventID(owner: owner, messageID: "dedicated-conversation")
         try locked {
-            var bindings = try readConversationBindings()
+            var bindings = try readConversationBindings(provider)
             guard let index = bindings.firstIndex(where: { $0.ownerID == ownerID }),
                 bindings[index].threadID == nil || bindings[index].threadID == threadID
             else { throw Failure.invalid }
             bindings[index].threadID = threadID
-            try writeBytes(JSONEncoder().encode(bindings), filename: Self.conversationsFile)
+            try writeBytes(JSONEncoder().encode(bindings), filename: provider.rawValue)
         }
     }
 
-    func conversationID(owner: String) throws -> String? {
+    func conversationID(owner: String, provider: ConversationProvider = .codex) throws -> String? {
         let ownerID = Self.eventID(owner: owner, messageID: "dedicated-conversation")
-        return try locked { try readConversationBindings().first(where: { $0.ownerID == ownerID })?.threadID }
+        return try locked { try readConversationBindings(provider).first(where: { $0.ownerID == ownerID })?.threadID }
     }
 
-    /// Only use when no thread/start bytes were attempted, never after timeout.
-    func releaseUnsentConversation(owner: String) throws {
+    func plannerConversationBlocked(owner: String) throws -> Bool {
+        let ownerID = Self.eventID(owner: owner, messageID: "dedicated-conversation")
+        return try locked { try readConversationBindings(.antigravity).contains { $0.ownerID == ownerID && $0.threadID == nil } }
+    }
+
+    /// Release a pending binding after a confirmed non-start or explicit local reset.
+    /// A completed binding and the submitted message journal are left intact.
+    func releaseUnsentConversation(owner: String, provider: ConversationProvider = .codex) throws {
         let ownerID = Self.eventID(owner: owner, messageID: "dedicated-conversation")
         try locked {
-            var bindings = try readConversationBindings()
+            var bindings = try readConversationBindings(provider)
             guard let index = bindings.firstIndex(where: { $0.ownerID == ownerID }), bindings[index].threadID == nil
             else { throw Failure.invalid }
             bindings.remove(at: index)
-            try writeBytes(JSONEncoder().encode(bindings), filename: Self.conversationsFile)
+            try writeBytes(JSONEncoder().encode(bindings), filename: provider.rawValue)
         }
     }
 
-    private func readConversationBindings() throws -> [ConversationBinding] {
-        guard let data = try readBytes(filename: Self.conversationsFile) else { return [] }
+    private func readConversationBindings(_ provider: ConversationProvider) throws -> [ConversationBinding] {
+        guard let data = try readBytes(filename: provider.rawValue) else { return [] }
         let bindings = try JSONDecoder().decode([ConversationBinding].self, from: data)
         guard bindings.count <= 32, Set(bindings.map(\.ownerID)).count == bindings.count,
             bindings.allSatisfy({ $0.threadID.map { UUID(uuidString: $0) != nil } ?? true })
@@ -140,6 +150,14 @@ final class WeChatBotEventLedger {
     }
 
     func mark(_ id: UUID, phase: Phase, threadID: String? = nil, turnID: String? = nil) throws {
+        try transition(id, phase: phase, threadID: threadID, turnID: turnID, plannerSubmission: false)
+    }
+
+    func markPlannerSubmission(_ id: UUID) throws {
+        try transition(id, phase: .submitted, threadID: nil, turnID: nil, plannerSubmission: true)
+    }
+
+    private func transition(_ id: UUID, phase: Phase, threadID: String?, turnID: String?, plannerSubmission: Bool) throws {
         try locked {
             var journal = try read()
             var entries = journal.entries
@@ -160,8 +178,9 @@ final class WeChatBotEventLedger {
                 old.threadID == nil || threadID == nil || old.threadID == threadID,
                 old.turnID == nil || turnID == nil || old.turnID == turnID
             else { throw Failure.invalid }
-            if phase == .submitted, threadID == nil || turnID == nil { throw Failure.invalid }
+            if phase == .submitted, !plannerSubmission, threadID == nil || turnID == nil { throw Failure.invalid }
             entries[index].phase = phase
+            if plannerSubmission { entries[index].plannerSubmitted = true }
             entries[index].threadID = old.threadID ?? threadID
             entries[index].turnID = old.turnID ?? turnID
             journal.entries = entries

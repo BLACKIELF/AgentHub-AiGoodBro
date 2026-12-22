@@ -19,18 +19,20 @@ import (
 )
 
 type gateway struct {
-	pool    *pool
-	backend backend
-	persist func(context.Context, credential, string, string) error
-	key     string
-	host    string
-	slots   chan struct{}
+	pool      *pool
+	backend   backend
+	persist   func(context.Context, credential, string, string) error
+	magpie    *magpieAGYGateway
+	magpieKey string
+	key       string
+	host      string
+	slots     chan struct{}
 }
 
 func writeError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if status == 429 || status == 503 {
+	if (status == 429 || status == 503) && w.Header().Get("Retry-After") == "" {
 		w.Header().Set("Retry-After", "1")
 	}
 	w.WriteHeader(status)
@@ -71,6 +73,10 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		key = value
 	}
+	if strings.HasPrefix(r.URL.Path, "/magpie/") {
+		g.serveMagpieAGY(w, r, key)
+		return
+	}
 	if subtle.ConstantTimeCompare([]byte(key), []byte(g.key)) != 1 {
 		writeError(w, 401, "unauthorized")
 		return
@@ -83,20 +89,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// No browser CORS, admin, upload, file, plugin or OAuth HTTP surface.
 	if r.Method == http.MethodGet && (path == "/v1/models" || path == "/v1beta/models") {
 		_, models := g.pool.snapshotsForProvider(provider)
-		rows := make([]map[string]any, 0, len(models))
-		for _, model := range models {
-			if path == "/v1/models" {
-				rows = append(rows, map[string]any{"id": model, "object": "model", "owned_by": provider})
-			} else {
-				rows = append(rows, map[string]any{"name": "models/" + model, "displayName": model, "supportedGenerationMethods": []string{"generateContent", "streamGenerateContent", "countTokens"}})
-			}
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if path == "/v1/models" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": rows})
-		} else {
-			_ = json.NewEncoder(w).Encode(map[string]any{"models": rows})
-		}
+		writeModelListing(w, provider, path, models)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -291,6 +284,23 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeError(w, 503, "pool_exhausted")
+}
+
+func writeModelListing(w http.ResponseWriter, provider, path string, models []string) {
+	rows := make([]map[string]any, 0, len(models))
+	for _, model := range models {
+		if path == "/v1/models" {
+			rows = append(rows, map[string]any{"id": model, "object": "model", "owned_by": provider})
+		} else {
+			rows = append(rows, map[string]any{"name": "models/" + model, "displayName": model, "supportedGenerationMethods": []string{"generateContent", "streamGenerateContent", "countTokens"}})
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if path == "/v1/models" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": rows})
+	} else {
+		_ = json.NewEncoder(w).Encode(map[string]any{"models": rows})
+	}
 }
 
 // The unprefixed compatibility endpoints always belong to Antigravity.

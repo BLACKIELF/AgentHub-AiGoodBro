@@ -25,7 +25,7 @@ extension CodexProfile {
         identity == CodexCredentialIdentity(email: recordedAccountKey, accountID: lastSnapshot!.accountID!)
     }
 }
-final class ControlledHome: FileManager, @unchecked Sendable {
+final class ControlledHome: FileManager {
     override var homeDirectoryForCurrentUser: URL { root }
 }
 func withoutLineage(_ data: Data) throws -> Data {

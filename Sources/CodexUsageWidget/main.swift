@@ -10,6 +10,12 @@ struct CodexAccountManagerNextMain {
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--launch-agy-proxy" {
             exit(await ProviderProxyClientLauncher.runAgy(workingDirectory: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)))
         }
+        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--launch-agy-magpie-proxy" {
+            exit(
+                await ProviderProxyClientLauncher.runAgy(
+                    workingDirectory: URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true),
+                    magpieAccountID: CommandLine.arguments[2]))
+        }
         if CommandLine.arguments.count == 5, CommandLine.arguments[1] == "--launch-provider-codex",
             let provider = AntigravityProxyProvider(rawValue: CommandLine.arguments[2])
         {
@@ -30,6 +36,10 @@ struct CodexAccountManagerNextMain {
             _ = NSApplication.shared
             exit(ThemeReadabilityPreview.render(to: URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)) ? 0 : 1)
         }
+        if CommandLine.arguments.contains("--self-test-meeting-bridge") {
+            exit(AiGoodMeetingBridgeSelfTest.run() ? 0 : 1)
+        }
+
         if CommandLine.arguments.contains("--self-test-section-sizes") {
             exit(HomeSectionSizingSelfTest.run() ? 0 : 1)
         }
@@ -210,17 +220,16 @@ struct CodexAccountManagerNextMain {
         if let probeIndex = CommandLine.arguments.firstIndex(of: "--probe-thread-history-id"),
             CommandLine.arguments.indices.contains(probeIndex + 1)
         {
-            let completed = DispatchSemaphore(value: 0)
-            var result: Result<CodexThreadHistorySnapshot, CodexThreadHistoryError>?
-            DispatchQueue.global(qos: .utility).async {
-                result = CodexThreadHistoryProbe.capture(
-                    threadID: CommandLine.arguments[probeIndex + 1]
-                )
-                completed.signal()
+            let threadID = CommandLine.arguments[probeIndex + 1]
+            let results = AsyncStream<Result<CodexThreadHistorySnapshot, CodexThreadHistoryError>> { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.yield(CodexThreadHistoryProbe.capture(threadID: threadID))
+                    continuation.finish()
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) { continuation.finish() }
             }
-            guard completed.wait(timeout: .now() + 20) == .success,
-                let result
-            else {
+            var iterator = results.makeAsyncIterator()
+            guard let result = await iterator.next() else {
                 print("Codex thread history metadata probe timed out")
                 exit(1)
             }

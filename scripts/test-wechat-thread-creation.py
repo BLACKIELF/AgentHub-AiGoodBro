@@ -35,8 +35,25 @@ fixture = '''
         let mode = CommandLine.arguments[2]
         let client = CodexAppServerTaskClient(homeDirectory: home)
         var connected = false
-        client.onSnapshot = { connected = $0.connectionMode != .disconnected }
+        var receivedSnapshot = false
+        var choices: [WeChatCodexConversationTarget]?
+        client.onSnapshot = {
+            receivedSnapshot = true
+            connected = $0.connectionMode != .disconnected
+        }
+        client.onRecentThreadChoices = { choices = $0 }
         client.start(reason: .startup)
+        if mode == "paginated" {
+            for _ in 0..<300 where choices == nil || !receivedSnapshot {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            precondition(choices?.count == 98, "recent choices must deduplicate UUIDs and stay within the bounded first page")
+            precondition(choices?.first?.title == "Synthetic chat" && choices?.last?.title.count == 80)
+            precondition(receivedSnapshot && !connected, "a paginated response must remain incomplete for the task reducer")
+            client.stop()
+            print("PASS paginated chat choices remain separate from the task snapshot")
+            return
+        }
         if mode != "offline" {
             for _ in 0..<300 where !connected { try? await Task.sleep(nanoseconds: 10_000_000) }
             precondition(connected, "synthetic socket did not initialize")
@@ -104,7 +121,7 @@ with tempfile.TemporaryDirectory(prefix="wx-rpc-", dir="/tmp") as temporary:
         (services / "WeChatCodexConversation.swift").read_text(), client, fixture]))
     binary = directory / "fixture"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(swift), "-o", str(binary)], check=True)
-    for mode in ["success", "lost", "rejected", "cancelled", "offline"]:
+    for mode in ["success", "lost", "rejected", "cancelled", "offline", "paginated"]:
         home = directory / mode
         socket_path = home / ".codex/app-server-control/app-server-control.sock"
         socket_path.parent.mkdir(parents=True)
@@ -133,6 +150,20 @@ with tempfile.TemporaryDirectory(prefix="wx-rpc-", dir="/tmp") as temporary:
                         result = {}
                         if method == "thread/list":
                             result = {"data": [], "nextCursor": None}
+                            if mode == "paginated":
+                                identifier = "10000000-0000-4000-8000-000000000001"
+                                result = {
+                                    "data": [
+                                        {"id": identifier, "name": "\nSynthetic chat\r"},
+                                        {"id": identifier, "name": "Duplicate"},
+                                        {"id": "not-a-uuid", "name": "Invalid"},
+                                        *[
+                                            {"id": f"20000000-0000-4000-8000-{index:012d}", "name": "x" * 200}
+                                            for index in range(105)
+                                        ],
+                                    ],
+                                    "nextCursor": "synthetic-cursor",
+                                }
                         elif method == "thread/start":
                             calls.append(method)
                             assert request["params"] == {"cwd": str(home / "Library/Application Support/CodexAccountManagerNext/PersonalWeChat/Workspace"), "ephemeral": False}

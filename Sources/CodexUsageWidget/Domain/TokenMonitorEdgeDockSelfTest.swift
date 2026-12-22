@@ -129,6 +129,7 @@ enum TokenMonitorEdgeDockSelfTest {
             accountName: "Claude alias", metrics: [primary]
         )
         let usage = TokenMonitorDashboardSnapshot(response: response(now: now, tokens: Int64.max))
+        checkAntigravity(usage: usage, now: now, expect: expect)
         var kimiTotalAccount = TokenMonitorFloatingBubbleAccount(
             providerID: "kimi", providerName: "Kimi Code", accountID: "kimi-total", accountName: "Kimi fixture",
             metrics: [
@@ -767,6 +768,74 @@ enum TokenMonitorEdgeDockSelfTest {
         }
         failures.forEach { print("token-monitor edge dock self-test failed: \($0)") }
         return false
+    }
+
+    private static func checkAntigravity(
+        usage: TokenMonitorDashboardSnapshot, now: Date, expect: (Bool, String) -> Void
+    ) {
+        let reset = now.addingTimeInterval(600)
+        let observations: [LocalCLIQuotaObservation] = [
+            .init(id: "m1", label: "Gemini", scope: .model, modelID: "m1", sharedPool: nil, remainingPercent: 0, resetsAt: reset),
+            .init(id: "m2", label: "Model B", scope: .model, modelID: "m2", sharedPool: nil, remainingPercent: nil, resetsAt: reset),
+            .init(id: "a", label: "5h", scope: .shared, modelID: nil, sharedPool: "Claude & GPT", remainingPercent: 6, resetsAt: reset),
+            .init(id: "b", label: "7d", scope: .shared, modelID: nil, sharedPool: "Gemini", remainingPercent: 80, resetsAt: reset),
+            .init(id: "c", label: "5h", scope: .shared, modelID: nil, sharedPool: "Gemini models", remainingPercent: 37, resetsAt: reset),
+            .init(id: "d", label: "5h", scope: .shared, modelID: nil, sharedPool: "Gemini", remainingPercent: 0, resetsAt: now),
+            .init(id: "e", label: "5h", scope: .shared, modelID: nil, sharedPool: "Gemini", remainingPercent: 101, resetsAt: reset),
+        ]
+        func account(
+            _ id: String, readings: [LocalCLIQuotaObservation], cached: Bool = false,
+            stale: Bool = false, verified: Bool = true, legacy: Bool = false, noQuota: Bool = false
+        ) -> TokenMonitorFloatingBubbleAccount {
+            let result = LocalCLIQuotaResult(
+                state: noQuota ? .unavailable : .available, fetchedAt: now, maskedIdentity: nil, identityFingerprint: verified ? id : nil, planLabel: nil,
+                windows: readings.compactMap(\.measuredWindow), balance: nil, balanceCurrency: nil, sourceLabel: "fixture",
+                messageCode: cached ? "local_cli_antigravity_cached_quota" : noQuota ? "local_cli_antigravity_no_quota" : nil,
+                quotaObservations: legacy ? [] : readings)
+            let groups = TokenMonitorAntigravityQuota.make(result, accountID: id, stale: stale, language: .en, now: now)
+            return .init(
+                providerID: "antigravity", providerName: "Antigravity", accountID: id, accountName: id, isLoggedIn: verified,
+                metrics: groups.map { $0.models + $0.windows } ?? [], antigravity: groups)
+        }
+        let live = account("live", readings: observations)
+        let other = account("other", readings: [observations[3]])
+        let edge = TokenMonitorEdgeDockProjection.make(
+            preferences: .init(items: [.limit("antigravity")]), quotaSources: [other, live],
+            usage: usage, language: .en, now: now)[0]
+        expect(
+            edge.percentRemaining == 37 && edge.headlineMetricID == "c" && edge.headlineAccountID == live.accountID
+                && edge.headlineResetLabel == WidgetLanguage.en.dateTime(reset) && edge.severityRemainingPercent == 37
+                && edge.accounts.first?.antigravity?.claudeAndGPT?.remaining == 6,
+            "Gemini uses its limiting fresh shared window, not another account, model zero or expired window")
+        var prefs = TokenMonitorFloatingBubblePreferences(selectedProviderID: "antigravity", selectedProfileID: live.accountID)
+        let bubble = TokenMonitorFloatingBubbleProjection.resolve(preferences: prefs, sources: [other, live])
+        expect(
+            bubble.percentRemaining == edge.percentRemaining && bubble.antigravity == edge.accounts.first?.antigravity
+                && bubble.antigravity?.models.count == 2 && bubble.antigravity?.models.first?.remaining == 0
+                && bubble.antigravity?.models.last?.remaining == nil && bubble.antigravity?.models.last?.resetLabel == edge.headlineResetLabel,
+            "Both surfaces preserve unknown model readings, genuine zeros and resets without borrowing pool values")
+        prefs.selectedMetricID = "m1"
+        let explicit = TokenMonitorFloatingBubbleProjection.resolve(preferences: prefs, sources: [live])
+        expect(explicit.isZero && explicit.antigravity?.gemini?.remaining == 37, "Explicit bubble selection survives dual pool presentation")
+        let ambiguous = TokenMonitorEdgeDockProjection.make(
+            preferences: .init(items: [.account("antigravity", live.accountID)]), quotaSources: [other, live, live],
+            usage: usage, language: .en, now: now)[0]
+        expect(
+            TokenMonitorFloatingBubbleProjection.resolve(preferences: prefs, sources: [live, live]).antigravity == nil
+                && ambiguous.accounts.isEmpty && ambiguous.accountBindingMissing
+                && account("unknown", readings: observations, verified: false).antigravity == nil,
+            "Missing and ambiguous identities cannot expose another account's readings")
+        let unknown = account("unknown", readings: [observations[1]], noQuota: true)
+        expect(
+            unknown.antigravity?.models.first?.id == "m2" && unknown.antigravity?.models.first?.remaining == nil
+                && TokenMonitorEdgeDockProjection.automaticItems([unknown]).contains(.limit("antigravity")),
+            "A verified response that reports only unknown models keeps those models visible without percentages")
+        expect(
+            account("partial", readings: Array(observations.prefix(3))).antigravity?.gemini == nil
+                && account("previous", readings: observations, stale: true).antigravity?.gemini == nil
+                && account("cache", readings: observations, cached: true).antigravity?.gemini == nil
+                && account("legacy", readings: observations, legacy: true).antigravity?.gemini?.remaining == 37,
+            "Model names, old snapshots and caches do not invent live limits, while legacy shared windows still work")
     }
 
     private static func response(now: Date, tokens: Int64) -> TokenMonitorResponse {

@@ -420,7 +420,8 @@ enum WKWebViewBridgeSelfTest {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         guard evaluateValue("window.AiGoodBroDashboard.history.summary.totalCost") as? Double == 19732.09,
-            evaluateValue("document.querySelectorAll('.dash-card-v')[1].textContent") as? String == "$19732.09 ¥134,178.21",
+            evaluateValue("document.querySelectorAll('.dash-card-v')[1].textContent") as? String == "13.42万 RMB",
+            evaluateValue("Array.from(document.querySelector('.dash-cost-currency').options, option => option.textContent).join('|')") as? String == "RMB|USD",
             evaluateValue("document.querySelector('.summary-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})); true") as? Bool == true
         else {
             print("Home dashboard native bridge failed: shared tray cost/metric resize")
@@ -436,19 +437,54 @@ enum WKWebViewBridgeSelfTest {
             print("Home dashboard native bridge failed: metric widths persistence")
             return false
         }
-        _ = evaluateValue("window.costOnlyHeatmap = document.querySelector('#dashHeatmap svg'); true")
-        renderer.update(
-            dashboardJSON: fixture, resetAnnotations: [], height: 480, language: .en,
-            homePreferences: widths, summaryCost: .init(value: 19733.1))
-        let visibleCostDeadline = Date().addingTimeInterval(3)
-        while Date() < visibleCostDeadline {
-            if evaluateValue("document.querySelectorAll('.dash-card-v')[1].textContent") as? String == "$19733.10 ¥134,185.08" { break }
+        let costValue = "document.querySelector('[data-metric=totalCost] .dash-card-v').textContent"
+        func selectCostCurrency(_ currency: String) -> Bool {
+            let selected =
+                evaluateValue(
+                    """
+                    (() => {
+                      const picker = document.querySelector('.dash-cost-currency');
+                      picker.value = '\(currency)'; picker.dispatchEvent(new Event('change', {bubbles:true}));
+                      return picker.value;
+                    })()
+                    """) as? String
+            return selected == currency
+        }
+        _ = evaluateValue("window.costOnlyHeatmap = document.querySelector('#dashHeatmap svg'); window.costOnlyTrend = document.querySelector('#dashChart svg'); true")
+        let callbackCount = received.count
+        guard selectCostCurrency("USD"), evaluateValue(costValue) as? String == "19,732.09 USD",
+            evaluateValue("window.AiGoodBroDashboard.history.summary.totalCost") as? Double == 19732.09,
+            evaluateValue("window.costOnlyTrend === document.querySelector('#dashChart svg') && window.costOnlyHeatmap === document.querySelector('#dashHeatmap svg')") as? Bool
+                == true
+        else {
+            print("Home dashboard native bridge failed: currency toggle changed the estimate or charts")
+            return false
+        }
+        let currencyDeadline = Date().addingTimeInterval(3)
+        while received.count == callbackCount, Date() < currencyDeadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
-        guard evaluateValue("document.querySelectorAll('.dash-card-v')[1].textContent") as? String == "$19733.10 ¥134,185.08",
+        guard received.count == callbackCount + 1, let usd = received.last, usd.costCurrency == "USD",
+            usd.summaryWidths == widths.summaryWidths,
+            HomeDashboardPreferences.load(try? JSONEncoder().encode(usd)) == usd,
+            HomeDashboardPreferences.load(oldPreferences).costCurrency == "RMB"
+        else {
+            print("Home dashboard native bridge failed: currency preference persistence")
+            return false
+        }
+        renderer.update(
+            dashboardJSON: fixture, resetAnnotations: [], height: 480, language: .en,
+            homePreferences: usd, summaryCost: .init(value: 10000))
+        let visibleCostDeadline = Date().addingTimeInterval(3)
+        while Date() < visibleCostDeadline {
+            if evaluateValue(costValue) as? String == "10,000.00 USD" { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        guard evaluateValue(costValue) as? String == "10,000.00 USD",
+            selectCostCurrency("RMB"), evaluateValue(costValue) as? String == "6.80万 RMB",
             evaluateValue("window.costOnlyHeatmap === document.querySelector('#dashHeatmap svg')") as? Bool == true
         else {
-            print("Home dashboard native bridge failed: visible cost-only update")
+            print("Home dashboard native bridge failed: fixed USD to RMB ten-thousand conversion")
             return false
         }
         renderer.update(
@@ -460,9 +496,11 @@ enum WKWebViewBridgeSelfTest {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         guard evaluateValue("window.AiGoodBroDashboard.history.summary.totalCost == null") as? Bool == true,
-            evaluateValue("document.querySelectorAll('.dash-card-v')[1].textContent") as? String == "—"
+            evaluateValue(costValue) as? String == "—",
+            selectCostCurrency("USD"), evaluateValue(costValue) as? String == "—",
+            selectCostCurrency("RMB"), evaluateValue(costValue) as? String == "—"
         else {
-            print("Home dashboard native bridge failed: unknown shared cost")
+            print("Home dashboard native bridge failed: unknown cost gained a currency amount")
             return false
         }
         let shared = TokenMonitorDesktopController.validatedAllTimeUsage(tokens: 27_123_456_789, costUSD: 19732.09)
@@ -504,8 +542,12 @@ enum WKWebViewBridgeSelfTest {
                 print("Home dashboard native bridge failed: atomic totals/precision/cache update")
                 return false
             }
-            if cost == nil, evaluateValue("document.querySelectorAll('.dash-card-v')[1].textContent") as? String != "—" {
+            if cost == nil, evaluateValue(costValue) as? String != "—" {
                 print("Home dashboard native bridge failed: disconnected cost reused native scope")
+                return false
+            }
+            if cost == 0, evaluateValue(costValue) as? String != "0.00万 RMB" {
+                print("Home dashboard native bridge failed: known zero became unknown")
                 return false
             }
         }
@@ -576,7 +618,7 @@ enum WKWebViewBridgeSelfTest {
         print("Home dashboard bounds passed: 18 MiB and 32 MiB render with native cost; 32 MiB plus one byte is rejected")
 
         print(
-            "Home dashboard native bridge passed: atomic tray token/USD/CNY totals, exact integers, unknown/zero, saved metric widths, split panes, guarded callbacks and snapshot reuse"
+            "Home dashboard native bridge passed: atomic tray Token and RMB/USD cost totals, exact integers, unknown/zero, saved metric widths, split panes, guarded callbacks and snapshot reuse"
         )
         return true
     }

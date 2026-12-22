@@ -33,3 +33,4 @@
 --self-test-webview-bridge
 --self-test-referrals
 --self-test-section-sizes
+--self-test-meeting-bridge

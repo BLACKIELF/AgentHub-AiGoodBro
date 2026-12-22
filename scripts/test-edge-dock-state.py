@@ -325,7 +325,7 @@ with tempfile.TemporaryDirectory(prefix='edge-dock-pagination-') as temp:
         content=pagination
         if variant != 'production':
             assert 'if let cardIndex,' in surface_prefix
-            content=content.replace(surface_prefix, '        guard let layout else { return }\n', 1)
+            content=content.replace(surface_prefix, '        guard layout != nil else { return }\n', 1)
         source=temp/(variant+'.swift'); binary=temp/variant
         source.write_text(content)
         subprocess.run(['xcrun','swiftc','-swift-version','5',str(source),'-o',str(binary)],check=True)

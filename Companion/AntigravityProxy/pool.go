@@ -222,8 +222,15 @@ func (l *lease) finish(err error) {
 }
 
 func (p *pool) recordErrorLocked(e *poolEntry, err error) {
+	// A late request or catalog must not erase a stronger restriction.
+	if e.view.State == "reauth_required" {
+		return
+	}
+	rateLimited := e.view.LastError == "rate_limited" && e.view.CooldownUntil > p.now().Unix()
 	if err == nil {
-		e.view.LastError = ""
+		if !rateLimited {
+			e.view.LastError = ""
+		}
 		return
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -246,13 +253,15 @@ func (p *pool) recordErrorLocked(e *poolEntry, err error) {
 		if delay > 24*time.Hour {
 			delay = 24 * time.Hour
 		}
-		e.view.CooldownUntil = p.now().Add(delay).Unix()
+		e.view.CooldownUntil = max(e.view.CooldownUntil, p.now().Add(delay).Unix())
 		e.view.LastError = "rate_limited"
 	default:
 		if status >= 500 {
-			e.view.CooldownUntil = p.now().Add(5 * time.Second).Unix()
+			e.view.CooldownUntil = max(e.view.CooldownUntil, p.now().Add(5*time.Second).Unix())
 		}
-		e.view.LastError = "upstream_unavailable"
+		if !rateLimited {
+			e.view.LastError = "upstream_unavailable"
+		}
 	}
 }
 
@@ -457,7 +466,7 @@ func (p *pool) refreshCatalogs(ctx context.Context, b backend, persist func(cont
 						e.catalogAt = p.now()
 						e.view.ModelDetailsUpdatedAt = e.catalogAt.Unix()
 						e.view.State = "ready"
-						e.view.LastError = ""
+						p.recordErrorLocked(e, nil)
 					} else {
 						for i := range e.view.ModelDetails {
 							e.view.ModelDetails[i].RemainingFraction = nil

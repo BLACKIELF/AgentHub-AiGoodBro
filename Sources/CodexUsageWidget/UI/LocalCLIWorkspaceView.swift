@@ -14,10 +14,8 @@ struct LocalCLIWorkspaceView: View {
     var accountNumbers: [String: String] = [:]
     var onOpenDetails: (() -> Void)? = nil
     var onOpenSetup: (() -> Void)? = nil
+    var homeQuotaOverride: AnyView? = nil
     @Environment(\.accountCardDensity) private var cardDensity
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.visualTokens) private var visualTokens
     @State private var preparationProfile: LocalCLIProfile?
     @State private var editing: LocalCLIProfile?
     @State private var nameDraft = ""
@@ -604,7 +602,12 @@ struct LocalCLIWorkspaceView: View {
                 compactHomeActions(profile, layout: layout)
             }
             .padding(8)
-            .background { compactHomeSurface }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(height: 0.5)
+                    .allowsHitTesting(false)
+            }
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -615,29 +618,8 @@ struct LocalCLIWorkspaceView: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background { compactHomeSurface }
+            .background { WorkspaceGlassSurface(cornerRadius: 9) }
         }
-    }
-
-    private var compactHomeSurface: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(
-                reduceTransparency
-                    ? Color(nsColor: .controlBackgroundColor)
-                    : colorScheme == .dark
-                        ? Color(red: 0.135, green: 0.143, blue: 0.158)
-                        : Color(red: 0.980, green: 0.982, blue: 0.990)
-            )
-            .overlay {
-                if !reduceTransparency {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(visualTokens.surfaceTint.color.color.opacity(visualTokens.surfaceTint.maximumOpacity))
-                }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(FixedVisualPalette.cardStroke(colorScheme, elevated: false), lineWidth: 0.7)
-            }
     }
 
     private func numberedName(_ profile: LocalCLIProfile) -> String {
@@ -668,7 +650,9 @@ struct LocalCLIWorkspaceView: View {
 
     @ViewBuilder private func compactHomeQuota(_ profile: LocalCLIProfile, layout: AccountWorkspaceLayout) -> some View {
         let result = model.quotas[profile.id]
-        if isClaudeSubscriptionProfile(profile) {
+        if let homeQuotaOverride {
+            homeQuotaOverride
+        } else if isClaudeSubscriptionProfile(profile) {
             ClaudeSubscriptionQuotaView(
                 result: result, isStale: quotaIsStale(profile), language: language,
                 compact: true)

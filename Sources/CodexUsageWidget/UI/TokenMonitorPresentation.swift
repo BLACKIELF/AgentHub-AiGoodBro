@@ -458,8 +458,8 @@ struct TokenMonitorDashboardSnapshot {
         let aggregate = response.payload["aggregate"]?[periodKey]
         let countNode = aggregate?[byModel ? "models" : "clients"]
         let costNode = aggregate?[byModel ? "modelCosts" : "clientCosts"]
-        var tokenValues = Self.countMap(countNode)
-        var costValues = Self.decimalMap(costNode)
+        let tokenValues = Self.countMap(countNode)
+        let costValues = Self.decimalMap(costNode)
 
         if costValues.isEmpty, metric == .cost {
             return []

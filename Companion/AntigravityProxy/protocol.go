@@ -121,6 +121,7 @@ type savedAccount struct {
 type startup struct {
 	SchemaVersion int            `json:"schemaVersion"`
 	ClientKey     string         `json:"clientKey"`
+	MagpieKey     string         `json:"magpieKey,omitempty"`
 	Port          int            `json:"port"`
 	NetworkProxy  string         `json:"networkProxy,omitempty"`
 	Accounts      []savedAccount `json:"accounts"`
@@ -128,6 +129,7 @@ type startup struct {
 
 func (s startup) validate() error {
 	if s.SchemaVersion != 1 || len(s.ClientKey) < 32 || len(s.ClientKey) > 256 ||
+		(s.MagpieKey != "" && !magpieGatewayKey.MatchString(s.MagpieKey)) ||
 		(s.Port != 0 && (s.Port < 1024 || s.Port > 65535)) || len(s.Accounts) > 100 {
 		return errors.New("invalid_startup")
 	}

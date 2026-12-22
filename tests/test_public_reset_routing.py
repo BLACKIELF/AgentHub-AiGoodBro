@@ -7,6 +7,7 @@ def between(source, start, end):
 base = 'Sources/CodexUsageWidget/'
 feishu = read(base+'Services/FeishuWebhookService.swift')
 feishu_types = feishu.split('private final class FeishuRedirectGuard', 1)[0]
+feishu_types += between(feishu, 'final class MessageCredentialRetry {', 'final class FeishuWebhookService {')
 feishu_builders = (
  between(feishu, '    static func publicResetPayload(', '    /// Sends an observer-confirmed')
  + between(feishu, '    static func taskCompletionPayload(', '    private func send(')
@@ -33,7 +34,7 @@ func text(_ zh: String, _ en: String) -> String { self == .zh ? zh : en }
 struct RateWindow { let remainingPercent: Double; let resetsAt: Date? }
 struct UsageSnapshot {
  struct Account { let planType: String? }
- struct Credits { struct Detail { let expiresAt: Date? }; let resetCredits: Int?; let resetCreditDetails: [Detail]? }
+ struct Credits { struct Detail { let expiresAt: Date? }; let resetCredits: Int?; let resetCreditDetails: [Detail]?; var resetCreditExpiries: [Date] { resetCreditDetails?.compactMap { $0.expiresAt } ?? [] } }
  let fiveHourQuota: RateWindow?; let sevenDayQuota: RateWindow?
  let account: Account?; let credits: Credits?
 }

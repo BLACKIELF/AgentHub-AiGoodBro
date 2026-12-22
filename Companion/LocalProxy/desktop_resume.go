@@ -22,7 +22,7 @@ type desktopRPCBridge struct {
 	clientMu      sync.Mutex
 	pending       map[string][]byte
 	timers        map[string]*time.Timer
-	resumes       map[string]bool
+	resumes       map[string]string
 	firstTurn     map[string]map[string]json.RawMessage
 	requestPrefix string
 }
@@ -130,9 +130,9 @@ func (b *desktopRPCBridge) writeRequest(line []byte) error {
 		_ = json.Unmarshal(params["threadId"], &threadID)
 		if (method == "thread/resume" || method == "thread/fork") && len(msg["id"]) > 0 {
 			if b.resumes == nil {
-				b.resumes = map[string]bool{}
+				b.resumes = map[string]string{}
 			}
-			b.resumes[string(msg["id"])] = true
+			b.resumes[string(msg["id"])] = method
 		}
 		if method == "turn/start" {
 			if saved := b.firstTurn[threadID]; saved != nil {
@@ -185,6 +185,35 @@ func (b *desktopRPCBridge) close() {
 	}
 	b.pending = nil
 	b.timers = nil
+	b.resumes = nil
+	b.firstTurn = nil
+}
+
+// Some app-server versions lock a thread to its original provider. Leave the
+// error code and structured data intact. Only the client can request a fork.
+func legacyResumeHint(line, rawError []byte) []byte {
+	var problem struct {
+		Code int `json:"code"`
+		Data struct {
+			Type     string `json:"type"`
+			Provider string `json:"modelProvider"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(rawError, &problem) != nil || problem.Code != -32600 ||
+		problem.Data.Type != "modelProviderNotConfigured" || problem.Data.Provider != "aigoodbro_local" {
+		return line
+	}
+	var envelope, fields map[string]json.RawMessage
+	if json.Unmarshal(line, &envelope) != nil || json.Unmarshal(rawError, &fields) != nil {
+		return line
+	}
+	fields["message"], _ = json.Marshal("旧代理会话无法直接切换提供方。请从原会话创建分支后继续。 This legacy chat cannot switch providers. Fork the original thread to continue.")
+	envelope["error"], _ = json.Marshal(fields)
+	encoded, err := json.Marshal(envelope)
+	if err != nil {
+		return line
+	}
+	return append(encoded, '\n')
 }
 
 func (b *desktopRPCBridge) fromBackend(line []byte) error {
@@ -217,6 +246,8 @@ func (b *desktopRPCBridge) fromBackend(line []byte) error {
 	}
 	var reply struct {
 		ID     json.RawMessage `json:"id"`
+		Error  json.RawMessage `json:"error"`
+		Method string          `json:"method"`
 		Result struct {
 			Thread struct {
 				ID string `json:"id"`
@@ -225,8 +256,16 @@ func (b *desktopRPCBridge) fromBackend(line []byte) error {
 			Effort json.RawMessage `json:"reasoningEffort"`
 		} `json:"result"`
 	}
-	if json.Unmarshal(line, &reply) == nil && b.resumes[string(reply.ID)] {
+	if json.Unmarshal(line, &reply) == nil && reply.Method == "" && b.resumes[string(reply.ID)] != "" {
+		method := b.resumes[string(reply.ID)]
 		delete(b.resumes, string(reply.ID))
+		if len(reply.Error) > 0 && !bytes.Equal(reply.Error, []byte("null")) {
+			b.mu.Unlock()
+			if method == "thread/resume" {
+				line = legacyResumeHint(line, reply.Error)
+			}
+			return b.writeClient(line)
+		}
 		if reply.Result.Thread.ID != "" && len(reply.Result.Model) > 0 {
 			if b.firstTurn == nil {
 				b.firstTurn = map[string]map[string]json.RawMessage{}

@@ -1,0 +1,44 @@
+--- a/internal/runtime/executor/helps/json_retry_helpers.go
++++ b/internal/runtime/executor/helps/json_retry_helpers.go
+@@ -26,2 +26,16 @@
++func parseStructuredRetryDelayField(detail gjson.Result, paths ...string) (time.Duration, bool) {
++	for _, path := range paths {
++		field := detail.Get(path)
++		if field.Type != gjson.String {
++			continue
++		}
++		delay, err := time.ParseDuration(strings.ToLower(strings.TrimSpace(field.Str)))
++		if err == nil && delay >= 0 {
++			return delay, true
++		}
++	}
++	return 0, false
++}
++
+ // ParseRetryDelay extracts the retry delay from a Google API 429 error response.
+ func ParseRetryDelay(errorBody []byte) (*time.Duration, error) {
+@@ -34,9 +48,3 @@
+-			retryDelay := detail.Get("retryDelay").String()
+-			if retryDelay == "" {
+-				continue
+-			}
+-			duration, err := time.ParseDuration(retryDelay)
+-			if err != nil {
+-				return nil, fmt.Errorf("failed to parse duration")
+-			}
+-			return &duration, nil
++			if duration, ok := parseStructuredRetryDelayField(detail, "retryDelay", "retry_delay"); ok {
++				return &duration, nil
++			}
+@@ -49,8 +57,3 @@
+-			quotaResetDelay := detail.Get("metadata.quotaResetDelay").String()
+-			if quotaResetDelay == "" {
+-				continue
+-			}
+-			duration, err := time.ParseDuration(quotaResetDelay)
+-			if err == nil {
+-				return &duration, nil
+-			}
++			if duration, ok := parseStructuredRetryDelayField(detail, "metadata.quotaResetDelay", "metadata.quota_reset_delay"); ok {
++				return &duration, nil
++			}

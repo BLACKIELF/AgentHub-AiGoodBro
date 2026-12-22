@@ -371,4 +371,5 @@ struct TokenMonitorFloatingBubbleSnapshot: Equatable {
     var isUnavailable = false
     var hasCost = false
     var valueLabel: String? = nil
+    var antigravity: TokenMonitorAntigravityQuota? = nil
 }

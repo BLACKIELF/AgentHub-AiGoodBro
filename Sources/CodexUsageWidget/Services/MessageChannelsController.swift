@@ -96,12 +96,14 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
         self.copyMatching = copyMatching
     }
 
-    private func query(_ kind: MessageChannelKind) -> [String: Any] {
-        [
+    private func query(_ kind: MessageChannelKind, allowInteraction: Bool) -> [String: Any] {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.blackielf.codex-account-manager-next.message-channel.\(kind.rawValue)",
             kSecAttrAccount as String: "default",
         ]
+        if !allowInteraction { FeishuKeychainInteraction.silence(&query) }
+        return query
     }
 
     func load(_ kind: MessageChannelKind, completion: @escaping (Result<MessageChannelCredential?, FeishuWebhookError>) -> Void) {
@@ -116,7 +118,7 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
             guard !read.isFinished else { return }
             do {
                 let value: MessageChannelCredential? = try self.interaction.perform(allowInteraction: false) {
-                    try self.readStoredCredential(kind)
+                    try self.readStoredCredential(kind, allowInteraction: false)
                 }
                 read.finish(.success(value))
             } catch let error as FeishuWebhookError { read.finish(.failure(error)) } catch { read.finish(.failure(.invalidNotification)) }
@@ -132,7 +134,7 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
                     // Check after both the channel queue and the shared Security
                     // interaction lock: abandoned queued work never opens a dialog.
                     guard request.begin() else { return nil }
-                    do { return .success(try self.readStoredCredential(kind)) } catch let error as FeishuWebhookError { return .failure(error) } catch {
+                    do { return .success(try self.readStoredCredential(kind, allowInteraction: true)) } catch let error as FeishuWebhookError { return .failure(error) } catch {
                         return .failure(.invalidNotification)
                     }
                 }
@@ -141,8 +143,8 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
         }
     }
 
-    private func readStoredCredential(_ kind: MessageChannelKind) throws -> MessageChannelCredential? {
-        var query = self.query(kind)
+    private func readStoredCredential(_ kind: MessageChannelKind, allowInteraction: Bool) throws -> MessageChannelCredential? {
+        var query = self.query(kind, allowInteraction: allowInteraction)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -175,7 +177,7 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
                 try self.interaction.perform(allowInteraction: allowInteraction) {
                     let data = try JSONEncoder().encode(value.validated(for: kind))
                     guard data.count <= 32768 else { throw FeishuWebhookError.invalidNotification }
-                    let query = self.query(kind)
+                    let query = self.query(kind, allowInteraction: allowInteraction)
                     let attributes: [String: Any] = [
                         kSecValueData as String: data,
                         kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
@@ -216,7 +218,6 @@ final class MessageChannelsController: ObservableObject {
     @Published private(set) var personalChatEnabled: Bool
     @Published private(set) var personalChatThreadID: String
     @Published private(set) var personalAutomaticThreadID = ""
-    var personalEffectiveChatThreadID: String { personalChatThreadID.isEmpty ? personalAutomaticThreadID : personalChatThreadID }
     @Published private(set) var personalChatTargets: [WeChatCodexConversationTarget] = []
     @Published private(set) var personalBotIsReplying = false
     @Published private(set) var weChatMessageOptions: FeishuMessageOptions
@@ -240,7 +241,6 @@ final class MessageChannelsController: ObservableObject {
     var onConfigurationChanged: (() -> Void)?
     var onPersonalBotCommand: ((String) -> String?)?
     var onRefreshPersonalChatTargets: (() -> Void)?
-    var onCreatePersonalChat: ((WeChatCodexSendAdmission) async -> WeChatCodexThreadCreation)?
     var onOpenPersonalChatThread: ((String) -> Bool)?
 
     private let defaults: UserDefaults
@@ -275,7 +275,6 @@ final class MessageChannelsController: ObservableObject {
     private var personalChatEpoch = UUID()
     private var personalMessagesNotBefore = Date.distantFuture
     private var personalChatNotBefore = Date()
-    private var personalTargetsRefreshedAt = Date.distantPast
     private var credentialWriteInFlight = false {
         didSet { updateActionInFlight() }
     }
@@ -335,11 +334,14 @@ final class MessageChannelsController: ObservableObject {
         personalChatEnabled = enabled
         personalChatNotBefore = Date()
         defaults.set(enabled, forKey: Self.personalChatEnabledKey)
+        refreshPersonalChatAuthorization()
     }
 
     func setPersonalChatThread(_ id: String) {
         guard !credentialWriteInFlight, id != personalChatThreadID || personalChatNeedsConfirmation,
-            id.isEmpty || UUID(uuidString: id) != nil && (id == personalChatThreadID || personalChatTargets.contains(where: { $0.id == id })),
+            id.isEmpty
+                || UUID(uuidString: id) != nil
+                    && (id == personalChatThreadID || id == personalAutomaticThreadID || personalChatTargets.contains(where: { $0.id == id })),
             id.isEmpty || personalChatAuthorizationFingerprint() != nil
         else { return }
         cancelPersonalBotTasks()
@@ -360,10 +362,10 @@ final class MessageChannelsController: ObservableObject {
     }
 
     private func refreshPersonalChatAuthorization() {
+        let fingerprint = personalChatAuthorizationFingerprint()
         personalChatNeedsConfirmation =
             !personalChatThreadID.isEmpty
-            && (personalChatAuthorizationFingerprint() == nil
-                || defaults.string(forKey: Self.personalChatAuthorizationKey) != personalChatAuthorizationFingerprint())
+            && (fingerprint == nil || defaults.string(forKey: Self.personalChatAuthorizationKey) != fingerprint)
     }
 
     private func cancelPersonalBotTasks() {
@@ -757,7 +759,6 @@ final class MessageChannelsController: ObservableObject {
 
     func observeTaskSnapshot(_ snapshot: CodexTaskLiveSnapshot) {
         guard running else { return }
-        updatePersonalChatTargets(snapshot)
         for kind in MessageChannelKind.allCases {
             guard isEnabled(kind), credentials[kind] != nil, !credentialWriteInFlight else {
                 completionObservers.removeValue(forKey: kind)
@@ -1086,71 +1087,47 @@ final class MessageChannelsController: ObservableObject {
     }
 
     func refreshPersonalChatTargets() {
-        personalTargetsRefreshedAt = .distantPast
         onRefreshPersonalChatTargets?()
     }
 
-    private func updatePersonalChatTargets(_ snapshot: CodexTaskLiveSnapshot) {
-        guard snapshot.connectionMode != .disconnected,
-            Date().timeIntervalSince(personalTargetsRefreshedAt) >= 60
-        else { return }
-        personalTargetsRefreshedAt = Date()
-        personalChatTargets = snapshot.records.values
-            .filter { UUID(uuidString: $0.threadID) != nil }
-            .sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
-            .prefix(100).map {
-                let name = ($0.name ?? "Codex").components(separatedBy: .controlCharacters).joined(separator: " ")
-                return WeChatCodexConversationTarget(
-                    id: $0.threadID,
-                    title: String(name.prefix(80)))
-            }
-    }
-
-    private enum PersonalChatResolution {
-        case ready(String)
-        case authorizationRequired
-        case unavailable
-        case uncertain
+    func updatePersonalChatTargets(_ choices: [WeChatCodexConversationTarget]) {
+        guard running, personalChatTargets != choices else { return }
+        personalChatTargets = choices
     }
 
     @MainActor
-    private func resolvePersonalChat(owner: String, valid: @escaping () -> Bool) async -> PersonalChatResolution {
-        if !personalChatThreadID.isEmpty {
-            refreshPersonalChatAuthorization()
-            guard !personalChatNeedsConfirmation else { return .authorizationRequired }
-            return .ready(personalChatThreadID)
+    private func replyFromSelectedCodexChat(_ text: String, eventID: UUID, valid: @escaping () -> Bool) async -> String? {
+        refreshPersonalChatAuthorization()
+        guard !personalChatNeedsConfirmation else {
+            return "微信连接身份已变化或尚未确认所选对话。请在电脑上的微信设置中确认继续使用已选对话，再发送消息。"
         }
-        do {
-            if let existing = try botLedger.conversationID(owner: owner) {
-                personalAutomaticThreadID = existing
-                return .ready(existing)
-            }
-            guard let create = onCreatePersonalChat, valid(), !Task.isCancelled else { return .unavailable }
-            switch try botLedger.reserveConversation(owner: owner) {
-            case .bound(let thread):
-                personalAutomaticThreadID = thread
-                return .ready(thread)
-            case .uncertain: return .uncertain
-            case .create: break
-            }
-            let admission = WeChatCodexSendAdmission()
-            let result = await withTaskCancellationHandler(
-                operation: { await create(admission) }, onCancel: { admission.cancel() })
-            switch result {
-            case .created(let thread):
-                // Save even if the user disabled/rebound while creation was in
-                // flight. The old owner's ID is retained, but no turn is sent.
-                try botLedger.bindConversation(owner: owner, threadID: thread)
-                guard valid(), !Task.isCancelled else { return .unavailable }
-                personalAutomaticThreadID = thread
-                refreshPersonalChatTargets()
-                return .ready(thread)
-            case .unavailable:
-                try botLedger.releaseUnsentConversation(owner: owner)
-                return .unavailable
-            case .uncertain: return .uncertain
-            }
-        } catch { return .uncertain }
+        let thread = personalChatThreadID
+        if personalConversation == nil { personalConversation = conversationFactory() }
+        guard let conversation = personalConversation else { return nil }
+        let outcome = await conversation.reply(
+            threadID: thread, eventID: eventID, text: text,
+            shouldContinue: valid,
+            openDedicatedThread: thread == personalAutomaticThreadID ? { self.onOpenPersonalChatThread?(thread) ?? false } : nil,
+            onSubmitted: { turn in
+                do {
+                    try self.botLedger.mark(eventID, phase: .submitted, threadID: thread, turnID: turn)
+                    return true
+                } catch { return false }
+            })
+        guard valid(), !Task.isCancelled else { return nil }
+        switch outcome {
+        case .reply(let answer): return answer
+        case .busy: return "这个 Codex 聊天正在处理任务，请等结束后再发消息。"
+        case .awaitingHuman: return "Codex 需要你在电脑上确认或补充信息，请打开原聊天处理。"
+        case .unavailable: return "暂时无法连接或读取所选 Codex 原聊天，请在电脑上打开它后再试。"
+        case .failed: return "本次 Codex 任务失败，请在电脑上查看原聊天。"
+        case .interrupted: return "本次 Codex 任务已中断，请在电脑上查看原聊天。"
+        case .timedOut: return "Codex 仍未返回最终结果，请在电脑上查看原聊天；这条消息不会自动重发。"
+        case .uncertain:
+            try? botLedger.mark(eventID, phase: .uncertain)
+            return "本次提交结果不确定，请在电脑上查看原聊天；这条消息不会自动重发。"
+        case .cancelled: return nil
+        }
     }
 
     @MainActor
@@ -1267,50 +1244,16 @@ final class MessageChannelsController: ObservableObject {
                         reply = Self.personalBotHelp
                     }
                 } else if !self.personalChatEnabled || message.receivedAt < self.personalChatNotBefore {
-                    reply = "Codex 对话尚未启用。请在电脑上的微信机器人设置中开启对话；默认自动建立专用对话。\n" + Self.personalBotHelp
+                    reply = "微信对话尚未启用。请在电脑上的微信机器人设置中开启对话。\n" + Self.personalBotHelp
+                } else if self.personalChatThreadID.isEmpty {
+                    reply = "请在电脑上的微信机器人设置中选择一个 Codex 对话，再发送消息。"
                 } else if self.personalChatMessageID != nil {
                     reply = "这个 Codex 聊天正在处理任务，请等结束后再发消息。"
                 } else {
                     self.personalChatMessageID = id
                     self.personalBotIsReplying = true
-                    let automatic = self.personalChatThreadID.isEmpty
-                    let resolved = await self.resolvePersonalChat(owner: owner, valid: valid)
-                    guard valid(), !Task.isCancelled else { return }
-                    switch resolved {
-                    case .authorizationRequired:
-                        reply = "微信连接身份已变化或尚未确认所选对话。请在电脑上的微信设置中确认继续使用已选对话，再发送消息。"
-                    case .unavailable:
-                        reply = "暂时无法连接 Codex，请在电脑上打开 Codex 后再发消息。专用对话尚未创建。"
-                    case .uncertain:
-                        reply = "微信专用对话的创建结果待核对，已停止自动新建。请在电脑上检查 Codex，或在微信设置中选择已有对话。"
-                    case .ready(let thread):
-                        if self.personalConversation == nil { self.personalConversation = self.conversationFactory() }
-                        guard let conversation = self.personalConversation else { return }
-                        let outcome = await conversation.reply(
-                            threadID: thread, eventID: id, text: text,
-                            shouldContinue: valid,
-                            openDedicatedThread: automatic ? { self.onOpenPersonalChatThread?(thread) ?? false } : nil,
-                            onSubmitted: { turn in
-                                do {
-                                    try self.botLedger.mark(id, phase: .submitted, threadID: thread, turnID: turn)
-                                    return true
-                                } catch { return false }
-                            })
-                        guard valid(), !Task.isCancelled else { return }
-                        switch outcome {
-                        case .reply(let answer): reply = answer
-                        case .busy: reply = "这个 Codex 聊天正在处理任务，请等结束后再发消息。"
-                        case .awaitingHuman: reply = "Codex 需要你在电脑上确认或补充信息，请打开原聊天处理。"
-                        case .unavailable: reply = "暂时无法连接或读取所选 Codex 原聊天，请在电脑上打开它后再试。"
-                        case .failed: reply = "本次 Codex 任务失败，请在电脑上查看原聊天。"
-                        case .interrupted: reply = "本次 Codex 任务已中断，请在电脑上查看原聊天。"
-                        case .timedOut: reply = "Codex 仍未返回最终结果，请在电脑上查看原聊天；这条消息不会自动重发。"
-                        case .uncertain:
-                            try? self.botLedger.mark(id, phase: .uncertain)
-                            reply = "本次提交结果不确定，请在电脑上查看原聊天；这条消息不会自动重发。"
-                        case .cancelled: return
-                        }
-                    }
+                    guard let result = await self.replyFromSelectedCodexChat(text, eventID: id, valid: valid) else { return }
+                    reply = result
                 }
                 guard valid(), !Task.isCancelled,
                     let credential = self.credentials[.personalWeChat],
@@ -1322,7 +1265,7 @@ final class MessageChannelsController: ObservableObject {
                 }
                 guard let parts = MessageNoticeFormat.originalChunks(reply, utf8Limit: 4096) else {
                     try? self.botLedger.mark(id, phase: .uncertain)
-                    self.setPersonalStatus("回复无法安全分段，请在 Codex 原聊天查看全文。")
+                    self.setPersonalStatus("回复无法安全分段，请在电脑上查看原对话。")
                     return
                 }
                 for (index, part) in parts.enumerated() {
@@ -1355,7 +1298,7 @@ final class MessageChannelsController: ObservableObject {
         return true
     }
 
-    private static let personalBotHelp = "微信机器人：开启对话后，首次发文字自动建立专用 Codex 对话，以后固定续聊；也可在电脑上选择已有对话。\n/状态 查看连接和任务数量\n/任务 查看需要关注的任务\n/重置卡 查看最新重置卡\n/帮助 查看说明\n审批和登录请在电脑上完成。"
+    private static let personalBotHelp = "微信机器人：在电脑上开启对话并选择一个 Codex 对话后，普通文字会发到所选对话。\n/状态 查看连接和任务数量\n/任务 查看需要关注的任务\n/重置卡 查看最新重置卡\n/帮助 查看说明\n审批和登录请在电脑上完成。"
 
     static func boundedPersonalReply(_ text: String) -> String { text }
 

@@ -165,6 +165,7 @@ with tempfile.TemporaryDirectory(prefix='aigoodbro-proxy-host-fixture-', dir=(st
         files[-1]=root/'scripts/LocalProxyForceQuitFixture.swift'
         files.insert(-1, root/'Sources/CodexUsageWidget/Domain/AntigravityProxyAccount.swift')
         files.insert(-1, service/'AntigravityProxyKeychain.swift')
+        files.insert(-1, service/'MagpieAccountReader.swift')
         files.insert(-1, service/'AntigravityProxyStore.swift')
     else:
         files.insert(-1, root/'scripts/test-local-proxy-host-control.swift')
@@ -419,9 +420,11 @@ record({'event': 'command', 'runID': configuration['runID'], 'command': 'stop'})
 ''')
                     mutation=os.environ.get('PROXY_DYNAMIC_HTTP_MUTATION', '')
                     if mutation == 'stale-active-membership':
+                        # Reset-stop also synchronizes activeIDs. Mutate only the manual toggle.
+                        toggle=declaration(content, 'func setAccountEnabled(id: String, enabled: Bool)')
                         assignment='activeIDs = preferences.enabledIDs.intersection(Set(registeredPool.keys))'
-                        assert content.count(assignment) == 1
-                        content=content.replace(assignment, '// Negative control: omit live membership synchronization.')
+                        assert content.count(toggle) == 1 and toggle.count(assignment) == 1
+                        content=content.replace(toggle, toggle.replace(assignment, '// Negative control: omit live membership synchronization.'))
                     elif mutation == 'removed-admission-revocation':
                         for guard in ['guard activeIDs.contains(request.profileID), preferences.enabledIDs.contains(request.profileID)\n        else { return .failure(.notParticipating) }',
                                       'guard activeIDs.contains(request.profileID), preferences.enabledIDs.contains(request.profileID)\n            else { return .notParticipating }',
@@ -488,7 +491,8 @@ record({'event': 'command', 'runID': configuration['runID'], 'command': 'stop'})
                    Path(__file__)]
         if force_quit:
             originals += [root/'Sources/CodexUsageWidget/Domain/AntigravityProxyAccount.swift',
-                          service/'AntigravityProxyKeychain.swift', service/'AntigravityProxyStore.swift']
+                          service/'AntigravityProxyKeychain.swift', service/'MagpieAccountReader.swift',
+                          service/'AntigravityProxyStore.swift']
         (evidence/'manifest.json').write_text(json.dumps({
             'fixture':'stop-responsive' if stop_responsive else 'cleanup-retry' if cleanup_retry else 'force-quit' if force_quit else 'host',
             'compiledFiles':[{'name':source.name,'sha256':hashlib.sha256(source.read_bytes()).hexdigest()} for source in files],

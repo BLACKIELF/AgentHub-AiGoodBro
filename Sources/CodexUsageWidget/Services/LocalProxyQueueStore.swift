@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Darwin
 import Foundation
+import LocalAuthentication
 import Security
 
 /// A release is acknowledged only after the exact registry row is terminal,
@@ -2988,11 +2989,13 @@ private struct LocalProxyPreferenceSecrets: Codable {
     var mihomoSecret: String
     private static func query(_ reference: String) throws -> [String: Any] {
         guard UUID(uuidString: reference) != nil else { throw LocalProxyFailure.unavailable }
+        let context = LAContext()
+        context.interactionNotAllowed = true
         return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.aigoodbro.Next.LocalProxyPreferences.v1",
             kSecAttrAccount as String: reference,
-            kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail,
+            kSecUseAuthenticationContext as String: context,
         ]
     }
     static func read(_ reference: String) throws -> Self {

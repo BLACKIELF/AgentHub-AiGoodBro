@@ -510,6 +510,7 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
     }
 
     var onSnapshot: ((CodexTaskLiveSnapshot) -> Void)?
+    var onRecentThreadChoices: (([WeChatCodexConversationTarget]) -> Void)?
 
     private let queue = DispatchQueue(label: "com.blackielf.codex-account-manager-next.task-app-server", qos: .utility)
     private let fileManager: FileManager
@@ -658,7 +659,9 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
         return await withTaskCancellationHandler(
             operation: {
                 await withCheckedContinuation { continuation in
-                    queue.async { [weak self] in
+                    // The client and its pending maps are owned by this serial
+                    // queue. A cancelled submission must still resume its waiter.
+                    let request = DispatchWorkItem { [weak self] in
                         guard admission.isActive, shouldSend(), let self, self.isConnected, self.connectionMode == .sharedDaemon,
                             self.initializeTimeout == nil, self.webSocket != nil
                         else {
@@ -681,6 +684,7 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
                             self.pendingPauseRequests.removeValue(forKey: id)?(nil)
                         }
                     }
+                    queue.async(execute: request)
                 }
             }, onCancel: { admission.cancel() })
     }
@@ -794,7 +798,7 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
             .map(\.callback)
         let requestGeneration = pendingThreadListRequestGenerations.removeValue(forKey: responseID)
         let span = pendingThreadListSpans.removeValue(forKey: responseID)
-        guard let result = object["result"] as? [String: Any],
+        guard object["error"] == nil, let result = object["result"] as? [String: Any],
             let threads = result["data"] as? [[String: Any]]
         else {
             if let span {
@@ -807,6 +811,9 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
         if let span {
             PerformanceMonitor.shared.end(span)
         }
+        // The picker needs recent names only. The task reducer still requires
+        // a complete page before it can infer that a thread is absent.
+        publishRecentThreadChoices(threads)
         let nextCursor =
             (result["nextCursor"] as? String)
             ?? (result["next_cursor"] as? String)
@@ -918,6 +925,21 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
         let snapshot = snapshot ?? reducer.snapshot()
         DispatchQueue.main.async { [weak self] in
             self?.onSnapshot?(snapshot)
+        }
+    }
+
+    private func publishRecentThreadChoices(_ threads: [[String: Any]]) {
+        var seen = Set<UUID>()
+        let choices = threads.prefix(100).compactMap { thread -> WeChatCodexConversationTarget? in
+            guard let id = thread["id"] as? String, let uuid = UUID(uuidString: id), seen.insert(uuid).inserted
+            else { return nil }
+            let name = String((thread["name"] as? String ?? "").unicodeScalars.prefix(160))
+                .components(separatedBy: .controlCharacters).joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return WeChatCodexConversationTarget(id: id, title: name.isEmpty ? "Codex" : String(name.prefix(80)))
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onRecentThreadChoices?(choices)
         }
     }
 

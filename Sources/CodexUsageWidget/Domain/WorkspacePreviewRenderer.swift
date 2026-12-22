@@ -16,7 +16,7 @@ enum WorkspacePreviewRenderer {
         let localCLI: LocalCLIAccountStore
     }
 
-    static func fixtureStore(
+    @MainActor static func fixtureStore(
         accountCount: Int, root: URL, language: WidgetLanguage = .zh, includeQuotaEdgeCases: Bool = false, includeExpiryEdgeCases: Bool = false,
         includeResetExpiryDisclosureFixtures: Bool = false, referenceDate: Date? = nil
     ) -> UsageStore {
@@ -27,7 +27,7 @@ enum WorkspacePreviewRenderer {
             includeProxyLayoutFixtures: false)
     }
 
-    private static func fixtureStore(
+    @MainActor private static func fixtureStore(
         accountCount: Int, root: URL, language: WidgetLanguage = .zh, includeQuotaEdgeCases: Bool = false, includeExpiryEdgeCases: Bool = false,
         includeResetExpiryDisclosureFixtures: Bool = false, referenceDate: Date? = nil,
         includeProxyLayoutFixtures: Bool

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import platform
 import subprocess
 import sys
 import tempfile
@@ -513,7 +514,7 @@ def main() -> int:
         swift_file = temporary_root / "AuthStabilityFixture.swift"
         swift_file.write_text(source, encoding="utf-8")
         compile_command = [
-            "/usr/bin/swiftc",
+            "/usr/bin/swiftc", "-target", f"{platform.machine()}-apple-macos13.0",
             "-module-cache-path",
             str(temporary_root / "ModuleCache"),
             str(swift_file),

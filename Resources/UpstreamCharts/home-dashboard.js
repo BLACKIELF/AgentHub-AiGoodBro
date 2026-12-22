@@ -19,9 +19,33 @@ const splitBounds = Object.freeze({min:0.28, max:0.72, default:0.34});
 const safeSplitRatio = value => Number.isFinite(Number(value))
   ? Math.min(splitBounds.max, Math.max(splitBounds.min, Number(value))) : splitBounds.default;
 const summaryKeys = ['totalTokens','totalCost','activeDays','currentStreak','activeTimeMs','peakDayTokens','favoriteModel','messages'];
-// User-selected display factor, deliberately independent of live FX settings.
-const fixedCnyCost = usd => presentNumber(usd) && Number.isFinite(usd * 6.8)
-  ? '¥' + new Intl.NumberFormat(state.locale, {minimumFractionDigits:2, maximumFractionDigits:2}).format(usd * 6.8) : null;
+const costCurrencies = ['RMB', 'USD'];
+function displayCost(usd) {
+  if (!presentNumber(usd)) return '—';
+  const useRmb = home.preferences.costCurrency === 'RMB';
+  // Only the display changes. Chart metrics and native estimates remain in USD.
+  const amount = useRmb ? usd * (6.8 / 10000) : usd;
+  const unit = useRmb ? '万 RMB' : ' USD';
+  if (usd > 0 && amount < 0.000001) return '<0.000001' + unit;
+  const digits = amount > 0 && amount < 0.01 ? 6 : !useRmb && amount < 10 ? 4 : 2;
+  return new Intl.NumberFormat(state.locale, {minimumFractionDigits:2, maximumFractionDigits:digits}).format(amount) + unit;
+}
+
+function syncCostCurrencyPicker(card, label, zh) {
+  let picker = card.querySelector('.dash-cost-currency');
+  if (!picker) {
+    const row = document.createElement('div'); row.className = 'dash-cost-label';
+    picker = document.createElement('select'); picker.className = 'dash-cost-currency';
+    for (const currency of costCurrencies) {
+      const option = document.createElement('option');
+      option.value = currency; option.textContent = currency;
+      picker.append(option);
+    }
+    label.before(row); row.append(label, picker);
+  }
+  picker.setAttribute('aria-label', zh ? '成本币种' : 'Cost currency');
+  picker.value = home.preferences.costCurrency;
+}
 const safeSummaryWidths = value => Object.fromEntries(summaryKeys
   .filter(key => value && presentNumber(value[key]) && value[key] >= .02 && value[key] <= 1)
   .map(key => [key,value[key]]));
@@ -118,7 +142,7 @@ showHeatTooltip = (date, _day, ev) => {
   const partial = day?.costStatus === 'partial';
   tooltipRow(els.tooltip, state.locale.startsWith('zh')
     ? (partial ? '部分成本估算' : '成本估算') : (partial ? 'Partial cost estimate' : 'Cost estimate'),
-    presentNumber(day?.cost) ? formatCost(day.cost) : (state.locale.startsWith('zh') ? '未记录' : 'Not recorded'));
+    presentNumber(day?.cost) ? displayCost(day.cost) : (state.locale.startsWith('zh') ? '未记录' : 'Not recorded'));
   positionTooltip(ev);
 };
 let lastActivityKey = '', lastTrendKey = '';
@@ -145,21 +169,17 @@ renderNow = () => {
     const key = cards[index]?.key, raw = state.history?.summary?.[key];
     const value = card.querySelector('.dash-card-v');
     if (value) {
-      value.classList.remove('is-dual-cost');
       if (key === 'totalTokens') value.textContent = wholeTokens(raw) == null ? '—' : fullTokens(raw);
+      else if (key === 'totalCost') value.textContent = displayCost(raw);
       else if (raw == null || (key !== 'favoriteModel' && !presentNumber(raw))) value.textContent = '—';
-      else if (key === 'totalCost') {
-        const usd = document.createElement('span'); usd.className = 'dash-cost-usd'; usd.textContent = formatCost(raw);
-        const cny = document.createElement('span'); cny.className = 'dash-cost-cny'; cny.textContent = fixedCnyCost(raw) ?? '¥—';
-        value.classList.add('is-dual-cost');
-        value.replaceChildren(usd, document.createTextNode(' '), cny);
-      }
       else if (key !== 'favoriteModel' && key !== 'activeTimeMs') value.textContent = fullNumber(raw);
     }
     if (value) value.title = value.textContent;
     if (key === 'totalCost') {
       const zh = state.locale.startsWith('zh');
-      card.querySelector('.dash-card-k').textContent = home.totalCostStatus === 'unknown'
+      const label = card.querySelector('.dash-card-k');
+      syncCostCurrencyPicker(card, label, zh);
+      label.textContent = home.totalCostStatus === 'unknown'
         ? (zh ? '成本未记录' : 'Cost not recorded')
         : home.totalCostStatus === 'partial'
           ? (zh ? '部分成本估算' : 'Partial cost estimate')
@@ -169,9 +189,9 @@ renderNow = () => {
         : home.totalCostStatus === 'partial'
           ? (zh ? '部分记录的估算值，非实际账单' : 'Partial recorded estimate, not a bill')
           : (zh ? '累计估算值，与侧栏总计一致，非实际账单' : 'Cumulative estimate, same as the tray total; not a bill');
-      if (value && presentNumber(raw)) value.title += zh
+      if (value && presentNumber(raw) && home.preferences.costCurrency === 'RMB') value.title += zh
         ? '；人民币按 USD × 6.8 固定换算，非实时汇率'
-        : '; CNY uses a fixed USD × 6.8 factor, not a live exchange rate';
+        : '; RMB uses a fixed USD × 6.8 factor, not a live exchange rate';
     }
   });
   applySummaryWidths();
@@ -188,6 +208,12 @@ renderNow = () => {
   reportHomeSize();
 };
 home.render = renderNow;
+els.cards.addEventListener('change', event => {
+  const picker = event.target;
+  if (!picker.matches('.dash-cost-currency') || !costCurrencies.includes(picker.value)) return;
+  savePreferences({costCurrency:picker.value});
+  renderNow();
+});
 
 window.__renderTrend = (input, options = {}) => {
   if (input != null) {
@@ -255,6 +281,7 @@ window.__renderTrend = (input, options = {}) => {
   const p = options.homePreferences || home.preferences;
   home.preferences = {heatmapStart:dateKey(p.heatmapStart) ? p.heatmapStart : '',
     heatmapMetric:['cost','tokens'].includes(p.heatmapMetric) ? p.heatmapMetric : 'cost',
+    costCurrency:costCurrencies.includes(p.costCurrency) ? p.costCurrency : 'RMB',
     range:RANGES.includes(p.range) ? p.range : '30', mode:['bars','kline'].includes(p.mode) ? p.mode : 'bars',
     stackBy:['client','model'].includes(p.stackBy) ? p.stackBy : 'client',
     height:Number.isSafeInteger(p.height) ? Math.min(900, Math.max(260, p.height)) : 340,
@@ -312,13 +339,13 @@ function summaryContentWidth(card) {
       + Math.max(0,text.length-1) * (parseFloat(style.letterSpacing) || 0);
   };
   const value = card.querySelector('.dash-card-v'), label = card.querySelector('.dash-card-k');
-  const amount = value?.classList.contains('is-dual-cost')
-    ? [...value.children].reduce((sum,part) => sum+measure(part),0) + 8 : measure(value);
+  const picker = card.querySelector('.dash-cost-currency');
+  const labelWidth = measure(label) + (picker ? picker.offsetWidth + 4 : 0);
   const style = getComputedStyle(card);
   const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
   // Measure the actual formatted digits, currencies and translated label.
   // Bound exceptionally long model names; narrow windows can wrap full values.
-  return Math.max(48, Math.min(els.cards.clientWidth*.55, Math.ceil(Math.max(amount,measure(label))+padding+5)));
+  return Math.max(48, Math.min(els.cards.clientWidth*.55, Math.ceil(Math.max(measure(value),labelWidth)+padding+5)));
 }
 function applySummaryWidths(widths = home.preferences?.summaryWidths || {}) {
   const cards = [...els.cards.querySelectorAll('.dash-card')];

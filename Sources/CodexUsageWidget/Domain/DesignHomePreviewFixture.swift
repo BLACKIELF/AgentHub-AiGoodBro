@@ -198,16 +198,30 @@ enum DesignHomePreviewFixture {
     }
 
     static func makeLocalCLIStore(root: URL) -> LocalCLIAccountStore {
-        let kinds: [LocalCLIKind] = [.claudeCode, .kimi, .grok, .gemini]
+        let kinds: [LocalCLIKind] = [.claudeCode, .kimi, .grok, .gemini, .antigravity]
         let profiles = kinds.map { kind in
             LocalCLIProfile(
                 id: "design-local-\(kind.rawValue)", kind: kind,
-                displayName: kind.displayName,
+                displayName: kind == .antigravity ? "Antigravity · 示例" : kind.displayName,
                 configDirectory: root.appendingPathComponent("local-cli/\(kind.rawValue)").path,
                 isDefault: true)
         }
-        // No fabricated use/remaining/reset data for providers without an
-        // official response in this illustrative fixture.
-        return LocalCLIAccountStore.preview(profiles: profiles, quotas: [:], root: root)
+        func sharedWindow(_ pool: String, label: String, seconds: Int64, remaining: Double) -> LocalCLIQuotaObservation {
+            LocalCLIQuotaObservation(
+                id: "design-\(pool)-\(label)", label: label, scope: .shared, modelID: nil, sharedPool: pool,
+                remainingPercent: remaining, resetsAt: referenceDate.addingTimeInterval(Double(seconds)),
+                windowSeconds: seconds)
+        }
+        let observations = [
+            sharedWindow("Claude & GPT", label: "5h", seconds: 18_000, remaining: 72),
+            sharedWindow("Claude & GPT", label: "7d", seconds: 604_800, remaining: 42),
+            sharedWindow("Gemini", label: "5h", seconds: 18_000, remaining: 63),
+            sharedWindow("Gemini", label: "7d", seconds: 604_800, remaining: 90),
+        ]
+        let antigravity = LocalCLIQuotaResult(
+            state: .available, fetchedAt: referenceDate, maskedIdentity: nil, identityFingerprint: "synthetic-design-antigravity",
+            planLabel: nil, windows: observations.compactMap(\.measuredWindow), balance: nil, balanceCurrency: nil,
+            sourceLabel: "Synthetic quota fixture", messageCode: nil, quotaObservations: observations)
+        return LocalCLIAccountStore.preview(profiles: profiles, quotas: ["design-local-antigravity": antigravity], root: root)
     }
 }

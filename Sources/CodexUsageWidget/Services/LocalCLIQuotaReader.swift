@@ -1,6 +1,7 @@
 import CoreFoundation
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 #if canImport(FoundationNetworking)
@@ -671,13 +672,15 @@ struct LocalCLIQuotaReader {
     }
 
     private static func readDefaultClaudeKeychain() throws -> Data? {
+        let context = LAContext()
+        context.interactionNotAllowed = true
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: "Claude Code-credentials",
             kSecAttrAccount: NSUserName(),
             kSecMatchLimit: kSecMatchLimitOne,
             kSecReturnData: true,
-            kSecUseAuthenticationUI: kSecUseAuthenticationUIFail,
+            kSecUseAuthenticationContext: context,
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)

@@ -51,7 +51,8 @@ const fixture = {schemaVersion:1,collectedAt:'2026-09-28T10:00:00Z',timezone:'As
     await render(nativeScope,{summaryTotals:{tokens:'27123456789',costUSD:19732.09,costStatus:'known'}});
     assert.equal(await page.locator('.dash-card-v').nth(0).textContent(),'27,123,456,789',
       'Desktop total overrides both native history and aggregate source scopes');
-    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'$19732.09 ¥134,178.21');
+    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'13.42万 RMB');
+    assert.equal(await page.locator('.dash-cost-currency').inputValue(),'RMB');
     await page.evaluate(() => {window.totalNodes = {heat:document.querySelector('#dashHeatmap svg'),chart:document.querySelector('#dashChart svg')};});
     for (const [tokens,costUSD,expected] of [
       ['27123456790',19733.1,'27,123,456,790'],
@@ -69,11 +70,11 @@ const fixture = {schemaVersion:1,collectedAt:'2026-09-28T10:00:00Z',timezone:'As
     }
     await render(null,{summaryTotals:{tokens:null,costUSD:1.25,costStatus:'partial'}});
     assert.equal(await page.locator('.dash-card-v').nth(0).textContent(),'—');
-    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'$1.2500 ¥8.50',
+    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'0.00085万 RMB',
       'Unknown desktop tokens never borrow the native scope even when desktop cost is known');
     await render(null,{summaryTotals:null});
     assert.equal(await page.locator('.dash-card-v').nth(0).textContent(),'15,000,000,000');
-    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'$15000.00 ¥102,000.00',
+    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'10.20万 RMB',
       'Removing the desktop option restores both native preview totals without a data reload');
     assert.ok((await render(fixture)).startsWith('<svg'));
     await page.waitForTimeout(60);
@@ -91,33 +92,34 @@ const fixture = {schemaVersion:1,collectedAt:'2026-09-28T10:00:00Z',timezone:'As
     assert.ok(await page.locator('#dashCards .dash-card').evaluateAll(cards => cards.every(card => card.scrollWidth <= card.clientWidth + 1)),
       'Compact day counters and exact totals fit without horizontal overflow');
     assert.equal(await page.locator('.dash-card-v').nth(0).textContent(), '21,600,123,456');
-    assert.match(await page.locator('.dash-card-v').nth(1).textContent(), /19,?732\.09/);
+    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(), '13.42万 RMB');
     const autoWidths = () => page.locator('#dashCards .dash-card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().width));
     const shortNumbers = structuredClone(fixture);
     shortNumbers.payload.aggregate.history.summary.totalTokens = 12;
-    shortNumbers.payload.aggregate.allTime.costUsd = 1;
-    await render(shortNumbers, {homePreferences:{summaryWidths:{}}});
+    shortNumbers.payload.aggregate.allTime.costUsd = 0;
+    await render(shortNumbers, {homePreferences:{summaryWidths:{},costCurrency:'USD'}});
     const shortWidths = await autoWidths();
-    await render(fixture, {homePreferences:{summaryWidths:{}}});
+    const longNumbers = structuredClone(fixture);
+    longNumbers.payload.aggregate.allTime.costUsd = 197320912.34;
+    await render(longNumbers, {homePreferences:{summaryWidths:{},costCurrency:'USD'}});
     const longWidths = await autoWidths();
     assert.ok(longWidths[0] > shortWidths[0]+30 && longWidths[1] > shortWidths[1]+30,
-      'Long token totals and dual-currency amounts receive space according to their rendered content');
+      'Long token totals and formatted cost amounts receive space according to their rendered content');
     assert.ok(longWidths[2] < shortWidths[2], 'Short counters release space as other numbers grow');
+    await render(fixture, {homePreferences:{summaryWidths:{},costCurrency:'RMB'}});
+    const rmbWidths = await autoWidths();
     await render(null);
-    assert.deepEqual(await autoWidths(),longWidths,'Identical data keeps column positions stable');
+    assert.deepEqual(await autoWidths(),rmbWidths,'Identical data keeps column positions stable');
     const costOnlyNodes = await page.evaluate(() => {
       window.costOnlyNodes = {heat:document.querySelector('#dashHeatmap svg'),chart:document.querySelector('#dashChart svg'),handle:document.querySelector('.summary-resize')};
       return true;
     });
     assert.equal(costOnlyNodes,true);
-    for (const [value,status,label] of [[19733.1,'known','成本估算'],[19733.1,'partial','部分成本估算'],[null,'known','成本未记录'],[0,'known','成本估算']]) {
+    for (const [value,status,label,expected] of [[19733.1,'known','成本估算','13.42万 RMB'],[19733.1,'partial','部分成本估算','13.42万 RMB'],[null,'known','成本未记录','—'],[0,'known','成本估算','0.00万 RMB']]) {
       await render(null,{summaryCost:{value,status}});
       const text = await page.locator('.dash-card-v').nth(1).textContent();
-      const usd = value === 0 ? '$0.0000' : `$${value?.toFixed(2)}`;
-      const cny = value == null ? null : '¥' + new Intl.NumberFormat('zh', {minimumFractionDigits:2,maximumFractionDigits:2}).format(value * 6.8);
-      assert.equal(text,value == null ? '—' : `${usd} ${cny}`);
-      assert.equal(await page.locator('.dash-cost-cny').count(), value == null ? 0 : 1,
-        'Unknown cost clears the previous conversion; recorded zero retains a real zero');
+      assert.equal(text,expected);
+      assert.equal(await page.locator('.dash-cost-currency').inputValue(), 'RMB');
       if (value != null) assert.match(await page.locator('.dash-card-v').nth(1).getAttribute('title'), /USD × 6\.8/);
       assert.equal(await page.locator('.dash-card-k').nth(1).textContent(),label);
       assert.equal(await page.evaluate(() => window.costOnlyNodes.heat===document.querySelector('#dashHeatmap svg')
@@ -125,6 +127,12 @@ const fixture = {schemaVersion:1,collectedAt:'2026-09-28T10:00:00Z',timezone:'As
         && window.costOnlyNodes.handle===document.querySelector('.summary-resize')),true,
         'Cost-only updates refresh the visible number without rebuilding charts or losing resize focus');
     }
+    await render(null,{summaryCost:{value:19732.09,status:'known'}});
+    await page.locator('.dash-cost-currency').selectOption('USD');
+    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'19,732.09 USD');
+    assert.equal(await page.evaluate(() => window.events.at(-1).preferences.costCurrency),'USD');
+    await page.locator('.dash-cost-currency').selectOption('RMB');
+    assert.equal(await page.locator('.dash-card-v').nth(1).textContent(),'13.42万 RMB');
     await render(null,{summaryCost:{value:19732.09,status:'known'}});
     assert.equal(await page.locator('.dash-card-v').nth(5).textContent(), '1,200,000,000');
     assert.equal(await page.locator('.dash-card-v').nth(7).textContent(), '164,800');

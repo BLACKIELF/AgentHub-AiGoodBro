@@ -129,7 +129,7 @@ struct MessageChannelsSettingsView: View {
                 onConfirmPersonalChat: { controller.setPersonalChatThread(controller.personalChatThreadID) },
                 onRefreshPersonalChatTargets: { controller.refreshPersonalChatTargets() },
                 onOpenPersonalChat: {
-                    if let url = CodexSessionLink.url(threadID: controller.personalEffectiveChatThreadID) { NSWorkspace.shared.open(url) }
+                    if let url = CodexSessionLink.url(threadID: controller.personalChatThreadID) { NSWorkspace.shared.open(url) }
                 }
             )
         }

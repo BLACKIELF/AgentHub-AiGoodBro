@@ -30,9 +30,9 @@ struct RecommendationCatalog: Decodable, Equatable, Sendable {
     }
 
     enum Failure: Error { case unavailable, invalid }
-    static let expectedIDs = ["oracle", "handoff", "jev-use", "quicktoggle", "rea", "aihot"]
-    private static let directories: [String?] = ["oracle", "handoff", "jev-cu", nil, "reverse-engineer-anything", nil]
-    private static let aliases = [["oracle"], ["handoffskill", "handoff"], ["jev-use", "jev-cu"], [], ["reverse-engineer-anything"], []]
+    static let expectedIDs = ["oracle", "handoff", "jev-use", "quicktoggle", "rea", "aihot", "wechat-local-vault"]
+    private static let directories: [String?] = ["oracle", "handoff", "jev-cu", nil, "reverse-engineer-anything", nil, nil]
+    private static let aliases = [["oracle"], ["handoffskill", "handoff"], ["jev-use", "jev-cu"], [], ["reverse-engineer-anything"], [], ["yichen-wechat-local-vault"]]
     static let empty = Self(schemaVersion: 1, revision: "", updatedAt: "", items: [])
     static let bundled = (try? load()) ?? .empty
 

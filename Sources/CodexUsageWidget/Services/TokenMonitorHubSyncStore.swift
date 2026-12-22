@@ -95,7 +95,7 @@ final class TokenMonitorHubSyncStore: ObservableObject {
     private var requestInFlight = false
     private var configurationRevision: UInt64 = 0
 
-    nonisolated init(
+    init(
         defaults: UserDefaults? = nil,
         credentialStore: TokenMonitorHubCredentialStore? = nil,
         transport: TokenMonitorHTTPTransport? = nil,
@@ -294,7 +294,7 @@ final class TokenMonitorHubSyncStore: ObservableObject {
 
     private func loadSnapshot(requireEnabled: Bool) async {
         guard !previewOnly, !Task.isCancelled else { return }
-        guard let defaults, let credentialStore, let transport else { return }
+        guard let defaults, let credentialStore, transport != nil else { return }
         guard !requestInFlight else { return }
         guard !requireEnabled || isEnabled else {
             connectionState = .disabled

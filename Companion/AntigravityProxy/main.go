@@ -261,7 +261,10 @@ func run(ctx context.Context, in io.Reader, out io.Writer) error {
 	a := &application{ctx: ctx, pool: newPool(configuration.Accounts), backend: newBackendRouter(configuration.NetworkProxy),
 		events: &events{out: out}, pending: map[string]chan bool{}, catalogRequests: make(chan struct{}, 1)}
 	a.pool.changed = a.snapshot
-	g := &gateway{pool: a.pool, backend: a.backend, persist: a.persist, key: configuration.ClientKey}
+	magpie := newMagpieAGYGateway()
+	defer magpie.client.CloseIdleConnections()
+	g := &gateway{pool: a.pool, backend: a.backend, persist: a.persist, magpie: magpie,
+		magpieKey: configuration.MagpieKey, key: configuration.ClientKey}
 	server, port, err := startGateway(ctx, configuration.Port, g)
 	if err != nil {
 		return err

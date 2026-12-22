@@ -62,20 +62,34 @@ struct TokenMonitorFloatingBubbleView: View {
             if !snapshot.accountName.isEmpty {
                 Text(snapshot.accountName).font(font).lineLimit(1)
             }
-            if !snapshot.metricName.isEmpty {
-                Text(snapshot.metricName).font(.caption2).foregroundStyle(.secondary)
-            }
-            HStack {
-                if preferences.showPercent || preferences.showQuotaBar {
-                    if let value = snapshot.valueLabel {
-                        if preferences.showPercent { Text(value).font(valueFont) }
-                    } else {
-                        QuotaPercentageRing(percent: displayedPercent, diameter: 48, showsValue: preferences.showPercent)
+            if snapshot.providerID == "antigravity" {
+                AntigravityBubbleButton(
+                    quota: snapshot.antigravity ?? .init(), preferences: preferences, language: language, side: side)
+                if preferences.selectedMetricID != nil, !snapshot.metricName.isEmpty {
+                    HStack {
+                        Text(snapshot.metricName).lineLimit(1).truncationMode(.middle).help(snapshot.metricName)
+                        Spacer(minLength: 4)
+                        if preferences.showPercent { Text(percentText).monospacedDigit() }
+                        if preferences.showResetTime { Text(snapshot.resetLabel).foregroundStyle(.secondary) }
                     }
+                    .font(.caption2)
                 }
-                Spacer()
-                if preferences.showResetTime {
-                    Text(snapshot.resetLabel).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            } else {
+                if !snapshot.metricName.isEmpty {
+                    Text(snapshot.metricName).font(.caption2).foregroundStyle(.secondary)
+                }
+                HStack {
+                    if preferences.showPercent || preferences.showQuotaBar {
+                        if let value = snapshot.valueLabel {
+                            if preferences.showPercent { Text(value).font(valueFont) }
+                        } else {
+                            QuotaPercentageRing(percent: displayedPercent, diameter: 48, showsValue: preferences.showPercent)
+                        }
+                    }
+                    Spacer()
+                    if preferences.showResetTime {
+                        Text(snapshot.resetLabel).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
             }
             if preferences.showCost && snapshot.hasCost {
@@ -92,7 +106,7 @@ struct TokenMonitorFloatingBubbleView: View {
             }
             if snapshot.isUnavailable {
                 Text(language.text("暂不可用", "Unavailable")).font(.caption2).foregroundStyle(.secondary)
-            } else if snapshot.isUnknown {
+            } else if snapshot.isUnknown && snapshot.providerID != "antigravity" {
                 Text(language.text("暂无数据", "No data yet")).font(.caption2).foregroundStyle(.secondary)
             } else if displayedPercent == 0 {
                 Text(language.text("当前为 0", "Currently 0")).font(.caption2).foregroundStyle(.secondary)
@@ -142,6 +156,150 @@ struct TokenMonitorFloatingBubbleView: View {
         case "condensed": return .system(size: 13, weight: .medium).width(.condensed)
         case "compactMono": return .system(size: 12, design: .monospaced)
         default: return .caption
+        }
+    }
+}
+
+private struct AntigravityBubbleButton: View {
+    let quota: TokenMonitorAntigravityQuota
+    let preferences: TokenMonitorFloatingBubblePreferences
+    let language: WidgetLanguage
+    let side: String
+    @State private var showing = false
+    @State private var pinned = false
+    @State private var overButton = false
+    @State private var overDetails = false
+
+    var body: some View {
+        Button {
+            pinned.toggle()
+            showing = pinned
+        } label: {
+            VStack(spacing: 5) {
+                if preferences.showQuotaBar || preferences.showPercent {
+                    AntigravityQuotaRings(
+                        quota: quota, language: language, showRings: preferences.showQuotaBar,
+                        showPercent: preferences.showPercent, showReset: preferences.showResetTime,
+                        showUsed: preferences.valueMode == "used")
+                }
+                Label(language.text("额度明细", "Quota details"), systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("antigravity-bubble-details")
+        .onHover { inside in
+            overButton = inside
+            if inside { showing = true }
+        }
+        .popover(isPresented: $showing, arrowEdge: side == "right" ? .leading : .trailing) {
+            ScrollView {
+                AntigravityQuotaDetails(quota: quota, language: language).padding(14)
+            }
+            .frame(width: 282, height: min(400, 208 + 40 * CGFloat(quota.models.count + quota.windows.count)))
+            .contentShape(Rectangle())
+            .onHover { overDetails = $0 }
+        }
+        .onChange(of: showing) { open in
+            if !open {
+                pinned = false
+                overDetails = false
+            }
+        }
+        .task(id: showing && !pinned && !overButton && !overDetails) {
+            guard showing, !pinned, !overButton, !overDetails else { return }
+            // Leave time to cross the gap to the native popover for scrolling.
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+            showing = false
+        }
+    }
+}
+
+struct AntigravityQuotaRings: View {
+    let quota: TokenMonitorAntigravityQuota
+    let language: WidgetLanguage
+    var showRings = true
+    var showPercent = true
+    var showReset = true
+    var showUsed = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ring("Gemini", metric: quota.gemini, primary: true)
+            ring("Claude + GPT", metric: quota.claudeAndGPT, primary: false)
+        }
+    }
+
+    private func ring(_ title: String, metric: TokenMonitorFloatingBubbleMetric?, primary: Bool) -> some View {
+        let percent = metric?.remaining.map { showUsed ? 100 - $0 : $0 }
+        let unknown = language.text("未知", "Unknown")
+        let mode = showUsed ? language.text("已用", "Used") : language.text("剩余", "Left")
+        return VStack(spacing: 3) {
+            Text(title).font(.system(size: 11, weight: primary ? .semibold : .medium))
+            if showRings {
+                QuotaPercentageRing(
+                    percent: percent, diameter: primary ? 48 : 42, lineWidth: primary ? 4 : 3,
+                    tint: primary ? .blue : .orange, showsValue: showPercent, accessibilityTitle: title + " " + mode
+                )
+                .frame(height: 48)
+            } else if showPercent {
+                Text(QuotaAvailabilityPresentation.percentText(percent)).font(.headline.monospacedDigit())
+            }
+            Text(percent == nil ? unknown : mode).font(.caption2).foregroundStyle(.secondary)
+            if showReset {
+                let reset = metric.flatMap { $0.resetLabel != "—" ? $0.resetLabel : nil } ?? unknown
+                Text(language.text("重置 ", "Reset ") + reset)
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct AntigravityQuotaDetails: View {
+    let quota: TokenMonitorAntigravityQuota
+    let language: WidgetLanguage
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 8) {
+            AntigravityQuotaRings(quota: quota, language: language)
+            if let date = quota.fetchedAt {
+                Text(
+                    (quota.isStale ? language.text("上次读数 · 待刷新 ", "Previous reading · Refresh needed ") : language.text("读取于 ", "Read "))
+                        + language.dateTime(date)
+                )
+                .font(.caption2).foregroundStyle(.secondary)
+            }
+            Divider()
+            Text(language.text("模型剩余额度", "Remaining by model")).font(.caption.bold())
+            if quota.models.isEmpty {
+                Text(language.text("未知", "Unknown")).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(quota.models) { row($0) }
+            if !quota.windows.isEmpty {
+                Divider()
+                Text(language.text("额度窗口", "Quota windows")).font(.caption.bold())
+                ForEach(quota.windows) { row($0) }
+            }
+        }
+        .accessibilityIdentifier("antigravity-quota-details")
+    }
+
+    private func row(_ metric: TokenMonitorFloatingBubbleMetric) -> some View {
+        let unknown = language.text("未知", "Unknown")
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: metric.name).font(.caption)
+                    .lineLimit(2).truncationMode(.middle).help(metric.name)
+                Text(language.text("重置 ", "Reset ") + (metric.resetLabel == "—" ? unknown : metric.resetLabel))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Text(metric.remaining.map { QuotaAvailabilityPresentation.percentText($0) } ?? unknown)
+                .font(.caption.monospacedDigit().weight(.semibold)).fixedSize()
         }
     }
 }
@@ -331,6 +489,11 @@ private struct FloatingBubbleSelectionFields: View {
         return preferences.selectedMetricID
     }
 
+    private var metricPlaceholder: String {
+        preferences.selectedProviderID == "antigravity"
+            ? language.text("自动 · Gemini", "Auto · Gemini") : language.text("请选择 / 暂不可用", "Select / unavailable")
+    }
+
     var body: some View {
         VStack(alignment: .leading) {
             Picker(
@@ -378,11 +541,13 @@ private struct FloatingBubbleSelectionFields: View {
                 language.text("显示指标", "Display metric"),
                 selection: Binding(
                     get: { selectedMetricID ?? "" },
-                    set: { preferences.selectedMetricID = $0 }
+                    set: { preferences.selectedMetricID = $0.isEmpty ? nil : $0 }
                 )
             ) {
-                Text(language.text("请选择 / 暂不可用", "Select / unavailable"))
-                    .tag(metrics.contains { $0.id == selectedMetricID } ? "" : selectedMetricID ?? "")
+                Text(metricPlaceholder).tag("")
+                if let selectedMetricID, !selectedMetricID.isEmpty, !metrics.contains(where: { $0.id == selectedMetricID }) {
+                    Text(language.text("暂不可用", "Unavailable")).tag(selectedMetricID)
+                }
                 ForEach(metrics) { metric in
                     Text(metric.name + (metric.isAvailable ? "" : language.text(" · 暂不可用", " · Unavailable")))
                         .tag(metric.id)
@@ -392,8 +557,8 @@ private struct FloatingBubbleSelectionFields: View {
             .frame(minWidth: 0, maxWidth: .infinity)
             .lineLimit(1)
             .truncationMode(.middle)
-            .accessibilityValue(metrics.first { $0.id == selectedMetricID }?.name ?? language.text("请选择 / 暂不可用", "Select / unavailable"))
-            .help(metrics.first { $0.id == selectedMetricID }?.name ?? language.text("请选择 / 暂不可用", "Select / unavailable"))
+            .accessibilityValue(metrics.first { $0.id == selectedMetricID }?.name ?? metricPlaceholder)
+            .help(metrics.first { $0.id == selectedMetricID }?.name ?? metricPlaceholder)
         }
     }
 }
@@ -506,6 +671,7 @@ final class TokenMonitorFloatingBubbleController: NSObject, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isMovableByWindowBackground = true
+        panel.acceptsMouseMovedEvents = true
         panel.delegate = self
         return panel
     }
