@@ -21,7 +21,7 @@ body.flat { background: transparent; }
 .dash-cost-label { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
 .dash-cost-label .dash-card-k { min-width: 0; }
 .dash-cost-currency {
-  font: inherit; font-size: 10px; color: var(--text); min-height: 18px; max-width: 100%;
+  font: inherit; font-size: 9px; line-height: 1; height: 14px; padding: 0 2px; color: var(--text); max-width: 100%;
   background: rgba(var(--overlay-rgb), .06); border: 1px solid var(--line); border-radius: 4px;
 }
 .dash-cost-currency:focus-visible { outline: 2px solid #68b5ef; outline-offset: 1px; }

@@ -205,6 +205,7 @@ const context={
   wholeTokens:v=>typeof v==='string'?v:(Number.isSafeInteger(v)&&v>=0?v:null),
   charts:{localDayKey:()=> '2026-10-22'},
   RANGES:['7','30','90','365','all'],
+  costCurrencies:['RMB','USD'],
   safeSplitRatio:()=>0.34, safeSummaryWidths:()=>({}),
   document:{getElementById:()=>({style:{setProperty:()=>{}}})},
   els:{chart:{querySelector:()=>null},heatmap:{querySelector:()=>null}},
