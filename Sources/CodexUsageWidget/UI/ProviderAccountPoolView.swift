@@ -118,10 +118,13 @@ struct ProviderAccountPoolView: View {
             }
         }
         .sheet(isPresented: $addingAccount) { authorizationSheet }
-        .sheet(isPresented: $showingMagpieKey, onDismiss: {
-            magpieKeyInput = ""
-            magpieKeyIssue = nil
-        }) { magpieKeySheet }
+        .sheet(
+            isPresented: $showingMagpieKey,
+            onDismiss: {
+                magpieKeyInput = ""
+                magpieKeyIssue = nil
+            }
+        ) { magpieKeySheet }
         .confirmationDialog(language.text("选择 Magpie 账号", "Choose a Magpie account"), isPresented: $pickingMagpie, titleVisibility: .visible) {
             ForEach(magpieAccounts) { account in
                 Button(language.text("账号 ", "Account ") + account.alias) {
@@ -291,10 +294,12 @@ struct ProviderAccountPoolView: View {
     private var magpieKeySheet: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(language.text("Magpie 专用密钥", "Dedicated Magpie key")).font(.headline)
-            Text(language.text(
-                "在 Magpie 中将密钥的模型权限限定为 agy-cli/gemini-4-carbon，再粘贴到这里。",
-                "Restrict the key to agy-cli/gemini-4-carbon in Magpie, then paste it here."))
-                .font(.caption).foregroundStyle(.secondary)
+            Text(
+                language.text(
+                    "在 Magpie 中将密钥的模型权限限定为 agy-cli/gemini-4-carbon，再粘贴到这里。",
+                    "Restrict the key to agy-cli/gemini-4-carbon in Magpie, then paste it here.")
+            )
+            .font(.caption).foregroundStyle(.secondary)
             SecureField(language.text("网关密钥", "Gateway key"), text: $magpieKeyInput).textFieldStyle(.roundedBorder)
             if let issue = magpieKeyIssue { Text(issue).font(.caption).foregroundStyle(.secondary) }
             HStack {

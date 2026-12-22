@@ -11,9 +11,10 @@ struct CodexAccountManagerNextMain {
             exit(await ProviderProxyClientLauncher.runAgy(workingDirectory: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)))
         }
         if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--launch-agy-magpie-proxy" {
-            exit(await ProviderProxyClientLauncher.runAgy(
-                workingDirectory: URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true),
-                magpieAccountID: CommandLine.arguments[2]))
+            exit(
+                await ProviderProxyClientLauncher.runAgy(
+                    workingDirectory: URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true),
+                    magpieAccountID: CommandLine.arguments[2]))
         }
         if CommandLine.arguments.count == 5, CommandLine.arguments[1] == "--launch-provider-codex",
             let provider = AntigravityProxyProvider(rawValue: CommandLine.arguments[2])

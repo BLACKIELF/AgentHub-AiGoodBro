@@ -439,21 +439,23 @@ enum WKWebViewBridgeSelfTest {
         }
         let costValue = "document.querySelector('[data-metric=totalCost] .dash-card-v').textContent"
         func selectCostCurrency(_ currency: String) -> Bool {
-            let selected = evaluateValue(
-                """
-                (() => {
-                  const picker = document.querySelector('.dash-cost-currency');
-                  picker.value = '\(currency)'; picker.dispatchEvent(new Event('change', {bubbles:true}));
-                  return picker.value;
-                })()
-                """) as? String
+            let selected =
+                evaluateValue(
+                    """
+                    (() => {
+                      const picker = document.querySelector('.dash-cost-currency');
+                      picker.value = '\(currency)'; picker.dispatchEvent(new Event('change', {bubbles:true}));
+                      return picker.value;
+                    })()
+                    """) as? String
             return selected == currency
         }
         _ = evaluateValue("window.costOnlyHeatmap = document.querySelector('#dashHeatmap svg'); window.costOnlyTrend = document.querySelector('#dashChart svg'); true")
         let callbackCount = received.count
         guard selectCostCurrency("USD"), evaluateValue(costValue) as? String == "19,732.09 USD",
             evaluateValue("window.AiGoodBroDashboard.history.summary.totalCost") as? Double == 19732.09,
-            evaluateValue("window.costOnlyTrend === document.querySelector('#dashChart svg') && window.costOnlyHeatmap === document.querySelector('#dashHeatmap svg')") as? Bool == true
+            evaluateValue("window.costOnlyTrend === document.querySelector('#dashChart svg') && window.costOnlyHeatmap === document.querySelector('#dashHeatmap svg')") as? Bool
+                == true
         else {
             print("Home dashboard native bridge failed: currency toggle changed the estimate or charts")
             return false

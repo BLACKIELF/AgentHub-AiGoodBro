@@ -49,7 +49,7 @@ enum AiGoodMeetingBridgeSelfTest {
             var snapshot: [String: Any] = [
                 "schemaVersion": 1, "app": "AiGoodMeeting", "version": "4.0.0", "bundleId": Bridge.bundleID,
                 "updatedAt": "2026-12-22T12:00:00.200Z", "isRecording": true, "activeMeetingId": "m",
-                "recentMeetings": [["id": "m", "title": "A", "updatedAt": timestamp, "hasTranscript": true, "hasSummary": false]]
+                "recentMeetings": [["id": "m", "title": "A", "updatedAt": timestamp, "hasTranscript": true, "hasSummary": false]],
             ]
             try write(snapshot, to: status)
             try expect(service.status()?.isRecording == true && service.status()?.recentMeetings.first?.id == "m")
@@ -62,7 +62,7 @@ enum AiGoodMeetingBridgeSelfTest {
                 "schemaVersion": 1, "handoffId": "a-b_1", "sourceApp": "AiGoodMeeting", "sourceVersion": "4.0.0",
                 "createdAt": timestamp, "meetingId": "m", "meetingTitle": "A", "meetingDate": timestamp,
                 "transcriptChars": 1, "hasSummary": false, "contextMarkdownPath": context.path,
-                "suggestedPrompt": "", "deepLinkBack": "aigoodmeeting://meeting?id=m"
+                "suggestedPrompt": "", "deepLinkBack": "aigoodmeeting://meeting?id=m",
             ]
             try write(record, to: manifest)
             try Data("A".utf8).write(to: context, options: .atomic)
@@ -75,7 +75,7 @@ enum AiGoodMeetingBridgeSelfTest {
             for invalid in [
                 relative, manifest.path + "\0", manifest.path + "/x", folder.path + "/../a-b_1/manifest.json",
                 inbox.path + "//a-b_1/manifest.json", inbox.path + "/%2E%2E/manifest.json",
-                suite.path + "/handoff-other/latest.json", suite.path + "/handoff/../handoff/latest.json", context.path
+                suite.path + "/handoff-other/latest.json", suite.path + "/handoff/../handoff/latest.json", context.path,
             ] { try expect(route(invalid) == nil) }
             for (key, value) in [("sourceApp", "other"), ("handoffId", "../bad"), ("handoffId", "other"), ("contextMarkdownPath", status.path)] {
                 var invalid = record

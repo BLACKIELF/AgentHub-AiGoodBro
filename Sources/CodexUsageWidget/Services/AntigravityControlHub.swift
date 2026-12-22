@@ -93,11 +93,13 @@ actor AntigravityControlHub {
         let candidates = [
             home.appendingPathComponent(".local/bin/agy"),
             URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
-            URL(fileURLWithPath: "/usr/local/bin/agy")
+            URL(fileURLWithPath: "/usr/local/bin/agy"),
         ]
-        guard let executable = candidates.map({ $0.resolvingSymlinksInPath() }).first(where: {
-            FileManager.default.isExecutableFile(atPath: $0.path)
-        }) else { throw Failure.unavailableBeforeStart }
+        guard
+            let executable = candidates.map({ $0.resolvingSymlinksInPath() }).first(where: {
+                FileManager.default.isExecutableFile(atPath: $0.path)
+            })
+        else { throw Failure.unavailableBeforeStart }
 
         let prompt = """
             你是 AiGoodBro 的反重力思考中枢。只回复文字，负责澄清目标、给出最小方案、建议执行者和验收方法。
@@ -117,7 +119,7 @@ actor AntigravityControlHub {
         let worker = Task.detached(priority: .userInitiated) {
             var arguments = [
                 "--model", Self.model, "--sandbox", "--disable-slash-commands", "--settings", Self.permissionSettings,
-                "--print-timeout", "165s", "--input-format", "stream-json", "--output-format", "stream-json"
+                "--print-timeout", "165s", "--input-format", "stream-json", "--output-format", "stream-json",
             ]
             if let conversationID { arguments += ["--conversation", conversationID.uuidString.lowercased()] }
 

@@ -42,19 +42,22 @@ enum FloatingBubbleEvidence {
             guard let provider = AgentNavCatalog.workspaceProviders.first(where: { $0.localKind == profile.kind }) else { continue }
             let quota = localAccounts.quotas[profile.id]
             let stale = localAccounts.stale.contains(profile.id) || quota.map { now.timeIntervalSince($0.fetchedAt) > 300 } == true
-            let groups = profile.kind == .antigravity
+            let groups =
+                profile.kind == .antigravity
                 ? TokenMonitorAntigravityQuota.make(quota, accountID: profile.id, stale: stale, language: language, now: now) : nil
             let loggedIn = profile.kind == .antigravity ? groups != nil : quota?.state == .available && quota?.identityFingerprint != nil
-            var metrics = groups.map { $0.models + $0.windows } ?? (quota?.windows ?? []).map { window in
-                let valid = window.usedPercent.isFinite && (0...100).contains(window.usedPercent)
-                let expired = provider.id == "grok" && window.resetsAt.map { $0 <= now } == true
-                return TokenMonitorFloatingBubbleMetric(
-                    id: window.id, name: LocalCLIAccountPresentation.quotaTitle(kind: profile.kind, window: window, language: language),
-                    sourceID: "\(provider.id):\(profile.id):\(window.id)", fetchedAt: quota?.fetchedAt,
-                    isStale: stale || expired, isAvailable: loggedIn && !expired,
-                    value: valid ? .percentRemaining(100 - window.usedPercent) : .unknown,
-                    resetLabel: window.resetsAt.map { language.dateTime($0) } ?? "—")
-            }
+            var metrics =
+                groups.map { $0.models + $0.windows }
+                ?? (quota?.windows ?? []).map { window in
+                    let valid = window.usedPercent.isFinite && (0...100).contains(window.usedPercent)
+                    let expired = provider.id == "grok" && window.resetsAt.map { $0 <= now } == true
+                    return TokenMonitorFloatingBubbleMetric(
+                        id: window.id, name: LocalCLIAccountPresentation.quotaTitle(kind: profile.kind, window: window, language: language),
+                        sourceID: "\(provider.id):\(profile.id):\(window.id)", fetchedAt: quota?.fetchedAt,
+                        isStale: stale || expired, isAvailable: loggedIn && !expired,
+                        value: valid ? .percentRemaining(100 - window.usedPercent) : .unknown,
+                        resetLabel: window.resetsAt.map { language.dateTime($0) } ?? "—")
+                }
             if let balance = quota?.balance, balance.isFinite, balance >= 0 {
                 let currency = LocalCLIQuotaPresentation.boundedLabel(quota?.balanceCurrency, maximumUTF8Bytes: 16) ?? ""
                 metrics.append(
@@ -81,11 +84,13 @@ extension TokenMonitorAntigravityQuota {
         guard let quota, quota.identityFingerprint?.isEmpty == false,
             quota.state == .available || (quota.state == .unavailable && quota.messageCode == "local_cli_antigravity_no_quota")
         else { return nil }
-        let historical = stale || !ResetCardPresentation.isFresh(quota.fetchedAt, now: now)
+        let historical =
+            stale || !ResetCardPresentation.isFresh(quota.fetchedAt, now: now)
             || quota.messageCode == "local_cli_antigravity_cached_quota"
         var result = Self(fetchedAt: quota.fetchedAt, isStale: historical)
         // Numeric windows alone omit provider-reported unknown models.
-        let observations = quota.quotaObservations.isEmpty
+        let observations =
+            quota.quotaObservations.isEmpty
             ? quota.windows.map {
                 LocalCLIQuotaObservation(
                     id: $0.id, label: $0.label, scope: $0.scope, modelID: $0.modelID,

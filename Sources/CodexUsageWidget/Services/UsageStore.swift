@@ -6797,7 +6797,8 @@ final class UsageStore: ObservableObject {
                 let fresh = snapshot.connectionMode != .disconnected && Date().timeIntervalSince(snapshot.refreshedAt) <= 120
                 let count = snapshot.records.values.filter { $0.state == .running }.count
                 let channel = self.messageChannels
-                let conversation = channel.personalChatEnabled
+                let conversation =
+                    channel.personalChatEnabled
                     ? (channel.personalChatThreadID.isEmpty ? "未选择 Codex 对话" : "已选 Codex 对话")
                     : "已关闭"
                 return "Codex：" + (fresh ? "已连接" : "状态待刷新") + "\n运行中：\(count) 个\n微信对话：" + conversation

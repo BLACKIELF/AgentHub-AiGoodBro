@@ -1757,12 +1757,14 @@ struct CodexAccountManagerView: View {
             return nativeRepresentatives[identity]?.id == entry.id
         }
 
-        let nativeByLogin = Dictionary(grouping: unique.compactMap { entry in
-            homeLoginFingerprint(entry).map { (key: $0, id: entry.id) }
-        }, by: \.key)
-        let magpieByLogin = Dictionary(grouping: magpieQuotaStore.cards.compactMap { card in
-            card.homeLoginFingerprint.map { (key: $0, card: card) }
-        }, by: \.key)
+        let nativeByLogin = Dictionary(
+            grouping: unique.compactMap { entry in
+                homeLoginFingerprint(entry).map { (key: $0, id: entry.id) }
+            }, by: \.key)
+        let magpieByLogin = Dictionary(
+            grouping: magpieQuotaStore.cards.compactMap { card in
+                card.homeLoginFingerprint.map { (key: $0, card: card) }
+            }, by: \.key)
         var detailsByID: [String: MagpieQuotaCard] = [:]
         for (key, records) in nativeByLogin where records.count == 1 {
             guard let mirrors = magpieByLogin[key], mirrors.count == 1 else { continue }

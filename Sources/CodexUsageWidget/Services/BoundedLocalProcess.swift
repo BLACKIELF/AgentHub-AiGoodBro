@@ -52,9 +52,10 @@ enum BoundedLocalProcess {
             (inputDescriptor.map { posix_spawn_file_actions_adddup2(&actions, $0, STDIN_FILENO) }
                 ?? posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)) == 0,
             workingDirectory.map({ directory in
-                directory.isFileURL && directory.path.withCString {
-                    posix_spawn_file_actions_addchdir_np(&actions, $0) == 0
-                }
+                directory.isFileURL
+                    && directory.path.withCString {
+                        posix_spawn_file_actions_addchdir_np(&actions, $0) == 0
+                    }
             }) != false,
             (includeStandardError
                 ? posix_spawn_file_actions_adddup2(&actions, writeDescriptor, STDERR_FILENO)

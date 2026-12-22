@@ -37,7 +37,8 @@ struct TokenMonitorFloatingBubbleMetric: Equatable, Identifiable {
 
     var remaining: Double? {
         guard isAvailable, !sourceID.isEmpty, case .percentRemaining(let value) = value,
-            value.isFinite, (0...100).contains(value) else { return nil }
+            value.isFinite, (0...100).contains(value)
+        else { return nil }
         return value
     }
 }

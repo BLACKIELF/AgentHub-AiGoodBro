@@ -51,7 +51,8 @@ struct ProviderResetNewsView: View {
 
     private func feedStatus(_ feed: AIHotProviderResetNewsStore.Feed?, hasEvents: Bool) -> String? {
         if (feed?.failures ?? 0) > 0 {
-            return hasEvents ? language.text("更新失败 · 显示上次记录", "Update failed · Previous records")
+            return hasEvents
+                ? language.text("更新失败 · 显示上次记录", "Update failed · Previous records")
                 : language.text("暂时无法读取来源", "Source unavailable")
         }
         if feed?.page == nil { return language.text("等待读取", "Awaiting update") }

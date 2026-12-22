@@ -597,10 +597,12 @@ final class PublicResetAnnouncementMonitor: ObservableObject {
         guard !preview || fixtureScheduling, enabled, !stopped else { return }
         check()
         let epoch = generation
-        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true, block: Timer.announcementTick { [weak self] in
-            guard let self, self.isCurrent(epoch) else { return }
-            self.check()
-        })
+        timer = Timer.scheduledTimer(
+            withTimeInterval: 300, repeats: true,
+            block: Timer.announcementTick { [weak self] in
+                guard let self, self.isCurrent(epoch) else { return }
+                self.check()
+            })
         timer?.tolerance = 30
     }
 

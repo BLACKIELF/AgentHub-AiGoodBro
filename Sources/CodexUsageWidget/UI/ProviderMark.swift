@@ -61,9 +61,10 @@ enum UpstreamProviderArtwork {
     }
 
     private static func smoothRepresentation(of vector: NSImage) -> NSImage? {
-        let pixels = 192 // Leaves room to filter into even the 80 pt Retina editor slot.
+        let pixels = 192  // Leaves room to filter into even the 80 pt Retina editor slot.
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-            let canvas = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+            let canvas = CGContext(
+                data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
                 space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         let drawing = NSGraphicsContext(cgContext: canvas, flipped: false)
@@ -73,7 +74,8 @@ enum UpstreamProviderArtwork {
         vector.cacheMode = .never
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = drawing
-        vector.draw(in: CGRect(x: 0, y: 0, width: pixels, height: pixels),
+        vector.draw(
+            in: CGRect(x: 0, y: 0, width: pixels, height: pixels),
             from: .zero, operation: .copy, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
         return canvas.makeImage().map { NSImage(cgImage: $0, size: vector.size) }

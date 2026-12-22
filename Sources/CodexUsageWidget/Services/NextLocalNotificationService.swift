@@ -285,7 +285,10 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
     private static func foregroundPresentation(identifier: String, thread: String) -> UNNotificationPresentationOptions {
         if identifier.hasPrefix(resetIdentifierPrefix), thread == quotaWindowThread { return [.list] }
         if identifier.hasPrefix(notificationIdentifierPrefix) || identifier.hasPrefix(resetIdentifierPrefix)
-            || identifier.hasPrefix(integrationPingPrefix) { return [.banner, .list] }
+            || identifier.hasPrefix(integrationPingPrefix)
+        {
+            return [.banner, .list]
+        }
         return []
     }
 
@@ -295,11 +298,14 @@ final class NextLocalNotificationService: NSObject, UNUserNotificationCenterDele
             if !condition() { failures.append(message) }
         }
 
-        expect(foregroundPresentation(identifier: resetIdentifierPrefix + "example", thread: quotaWindowThread) == [.list],
+        expect(
+            foregroundPresentation(identifier: resetIdentifierPrefix + "example", thread: quotaWindowThread) == [.list],
             "quota notifications cover the active workspace")
-        expect(foregroundPresentation(identifier: resetIdentifierPrefix + "example", thread: "") == [.banner, .list],
+        expect(
+            foregroundPresentation(identifier: resetIdentifierPrefix + "example", thread: "") == [.banner, .list],
             "unrelated reset notifications should keep their banners")
-        expect(foregroundPresentation(identifier: "other.example", thread: quotaWindowThread).isEmpty,
+        expect(
+            foregroundPresentation(identifier: "other.example", thread: quotaWindowThread).isEmpty,
             "unknown notifications should not present in the workspace")
 
         let chinese = payload(fiveHourRemainingPercent: 4.6, sevenDayRemainingPercent: 12.4, language: .zh)

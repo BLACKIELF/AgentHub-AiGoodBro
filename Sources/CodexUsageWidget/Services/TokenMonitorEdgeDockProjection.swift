@@ -197,10 +197,13 @@ enum TokenMonitorEdgeDockProjection {
             if providerID == "antigravity" {
                 let groups = account.antigravity
                 let primary = groups?.gemini
-                return (account, TokenMonitorEdgeDockQuotaRow(
-                    id: primary?.id ?? "gemini", title: "Gemini", percentRemaining: primary?.remaining,
-                    valueLabel: nil, resetLabel: primary?.resetLabel ?? "—", fetchedAt: groups?.fetchedAt,
-                    isStale: groups?.isStale == true, isAvailable: primary?.remaining != nil))
+                return (
+                    account,
+                    TokenMonitorEdgeDockQuotaRow(
+                        id: primary?.id ?? "gemini", title: "Gemini", percentRemaining: primary?.remaining,
+                        valueLabel: nil, resetLabel: primary?.resetLabel ?? "—", fetchedAt: groups?.fetchedAt,
+                        isStale: groups?.isStale == true, isAvailable: primary?.remaining != nil)
+                )
             }
             let primaryID =
                 providerID == "kimi"
@@ -266,12 +269,13 @@ enum TokenMonitorEdgeDockProjection {
                     matches.first(where: { $0.accountID == selected.0.id })?.edgeDockPrimaryMetricID != nil
                 } == true)
         let severity =
-            providerID == "antigravity" ? selected?.1.percentRemaining :
-            providerID == "claude" || historical
-            ? nil
-            : selected?.0.quotaRows
-                .filter { $0.isAvailable && !$0.isStale }
-                .compactMap(\.percentRemaining).min()
+            providerID == "antigravity"
+            ? selected?.1.percentRemaining
+            : providerID == "claude" || historical
+                ? nil
+                : selected?.0.quotaRows
+                    .filter { $0.isAvailable && !$0.isStale }
+                    .compactMap(\.percentRemaining).min()
         let period = usageByProvider(usage, providerID: providerID)
         let showSessions = item.showSessions && providerID == "codex"
         let recent = showSessions ? sessions?.recentCodex(maximum: 3) ?? [] : []

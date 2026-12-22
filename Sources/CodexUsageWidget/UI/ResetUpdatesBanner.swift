@@ -1381,8 +1381,9 @@ struct ResetMessageHeaderSummary: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(minWidth: 80, alignment: .leading)
             .layoutPriority(-1)
-            .help(provider.map { language.dateTime($0.publishedAt) }
-                ?? current.map { $0.title(language) + " · " + PublicResetAnnouncementPresentation.compactEventTime($0.announcedAt, language: language) } ?? "")
+            .help(
+                provider.map { language.dateTime($0.publishedAt) }
+                    ?? current.map { $0.title(language) + " · " + PublicResetAnnouncementPresentation.compactEventTime($0.announcedAt, language: language) } ?? "")
             if let forecastDeadline {
                 ResetCountdownText(deadline: forecastDeadline, kind: .publicForecast, language: language, compact: true)
                     .fixedSize()

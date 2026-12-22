@@ -23,8 +23,15 @@ struct AiGoodMeetingLinkView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { heading.fixedSize(); Spacer(minLength: 0); actions.fixedSize() }
-                VStack(alignment: .leading, spacing: 6) { heading; actions }
+                HStack(spacing: 10) {
+                    heading.fixedSize()
+                    Spacer(minLength: 0)
+                    actions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    heading
+                    actions
+                }
             }
             if let latest = status?.recentMeetings.max(by: { $0.updatedAt < $1.updatedAt }) {
                 HStack(spacing: 6) {
@@ -50,8 +57,7 @@ struct AiGoodMeetingLinkView: View {
                 guard !Task.isCancelled else { return }
                 status = snapshot
                 if includeInbox { inbox = items }
-                do { try await Task.sleep(nanoseconds: activity == .inactive ? 30_000_000_000 : 5_000_000_000) }
-                catch { return }
+                do { try await Task.sleep(nanoseconds: activity == .inactive ? 30_000_000_000 : 5_000_000_000) } catch { return }
             } while !Task.isCancelled
         }
         .task(id: request) {
@@ -76,8 +82,12 @@ struct AiGoodMeetingLinkView: View {
             Label("AiGoodMeeting 4.0", systemImage: "waveform").font(.system(size: 13, weight: .semibold))
             Text(statusLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 .help(status?.updatedAt.formatted() ?? statusLabel)
-            Button { refresh = UUID() } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.borderless).help(language.text("刷新会议状态", "Refresh meeting status"))
+            Button {
+                refresh = UUID()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless).help(language.text("刷新会议状态", "Refresh meeting status"))
         }
     }
 
@@ -92,7 +102,9 @@ struct AiGoodMeetingLinkView: View {
         HStack(spacing: 7) {
             Button(language.text("打开 AiGoodMeeting", "Open AiGoodMeeting")) { launch(.open) }
                 .disabled(application == nil)
-            Button { launch(.record) } label: {
+            Button {
+                launch(.record)
+            } label: {
                 Label(language.text("开始会议录音", "Start recording"), systemImage: "record.circle")
             }
             .disabled(application == nil)
@@ -104,8 +116,9 @@ struct AiGoodMeetingLinkView: View {
                 feedback = nil
                 refresh = UUID()
             } label: {
-                Label(language.text(expanded ? "收起交接包" : "会议交接包", expanded ? "Hide handoffs" : "Handoffs"),
-                      systemImage: expanded ? "chevron.up" : "tray")
+                Label(
+                    language.text(expanded ? "收起交接包" : "会议交接包", expanded ? "Hide handoffs" : "Handoffs"),
+                    systemImage: expanded ? "chevron.up" : "tray")
             }
         }.buttonStyle(.bordered).controlSize(.small)
     }
@@ -144,7 +157,8 @@ struct AiGoodMeetingLinkView: View {
                 Button(language.text("复制给本地 CLI", "Copy for local CLI")) {
                     let board = NSPasteboard.general
                     board.clearContents()
-                    feedback = board.setString(preview.clipboardText, forType: .string)
+                    feedback =
+                        board.setString(preview.clipboardText, forType: .string)
                         ? language.text("已复制，尚未发送。", "Copied. Nothing was sent.")
                         : language.text("复制失败", "Copy failed")
                 }.buttonStyle(.borderedProminent).controlSize(.small)

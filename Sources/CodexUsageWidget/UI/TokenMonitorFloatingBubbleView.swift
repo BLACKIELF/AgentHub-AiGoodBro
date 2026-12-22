@@ -203,7 +203,10 @@ private struct AntigravityBubbleButton: View {
             .onHover { overDetails = $0 }
         }
         .onChange(of: showing) { open in
-            if !open { pinned = false; overDetails = false }
+            if !open {
+                pinned = false
+                overDetails = false
+            }
         }
         .task(id: showing && !pinned && !overButton && !overDetails) {
             guard showing, !pinned, !overButton, !overDetails else { return }
@@ -238,8 +241,9 @@ struct AntigravityQuotaRings: View {
             if showRings {
                 QuotaPercentageRing(
                     percent: percent, diameter: primary ? 48 : 42, lineWidth: primary ? 4 : 3,
-                    tint: primary ? .blue : .orange, showsValue: showPercent, accessibilityTitle: title + " " + mode)
-                    .frame(height: 48)
+                    tint: primary ? .blue : .orange, showsValue: showPercent, accessibilityTitle: title + " " + mode
+                )
+                .frame(height: 48)
             } else if showPercent {
                 Text(QuotaAvailabilityPresentation.percentText(percent)).font(.headline.monospacedDigit())
             }
@@ -263,9 +267,11 @@ struct AntigravityQuotaDetails: View {
         LazyVStack(alignment: .leading, spacing: 8) {
             AntigravityQuotaRings(quota: quota, language: language)
             if let date = quota.fetchedAt {
-                Text((quota.isStale ? language.text("上次读数 · 待刷新 ", "Previous reading · Refresh needed ") : language.text("读取于 ", "Read "))
-                    + language.dateTime(date))
-                    .font(.caption2).foregroundStyle(.secondary)
+                Text(
+                    (quota.isStale ? language.text("上次读数 · 待刷新 ", "Previous reading · Refresh needed ") : language.text("读取于 ", "Read "))
+                        + language.dateTime(date)
+                )
+                .font(.caption2).foregroundStyle(.secondary)
             }
             Divider()
             Text(language.text("模型剩余额度", "Remaining by model")).font(.caption.bold())

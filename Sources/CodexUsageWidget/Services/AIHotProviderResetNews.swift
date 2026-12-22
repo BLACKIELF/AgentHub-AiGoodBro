@@ -5,7 +5,8 @@ import Foundation
 /// AIHOT's current usage terms permit personal and internal integrations.
 enum AIHotProviderResetNews {
     enum Provider: String, CaseIterable, Identifiable {
-        case antigravity, claude, grokBot = "grok-bot"
+        case antigravity, claude
+        case grokBot = "grok-bot"
 
         var id: String { rawValue }
         var recentURL: URL { URL(string: "https://aihot.news/api/v1/\(rawValue)-resets/recent")! }
@@ -35,9 +36,10 @@ enum AIHotProviderResetNews {
             case .claude: name = "Claude Code"
             case .grokBot: name = "Grok Bot"
             }
-            return name + " · " + (isResetCredit
-                ? language.text("重置卡公告", "Reset-card update")
-                : language.text("额度重置公告", "Quota reset update"))
+            return name + " · "
+                + (isResetCredit
+                    ? language.text("重置卡公告", "Reset-card update")
+                    : language.text("额度重置公告", "Quota reset update"))
         }
 
         func status(_ language: WidgetLanguage) -> String {
@@ -100,13 +102,22 @@ enum AIHotProviderResetNews {
     }
 
     struct Event: Decodable, Identifiable {
-        enum Kind: String, Decodable { case directReset = "direct_reset", resetCredit = "reset_credit" }
+        enum Kind: String, Decodable {
+            case directReset = "direct_reset"
+            case resetCredit = "reset_credit"
+        }
         enum Status: String, Decodable { case announced, confirmed }
-        enum Basis: String, Decodable { case sourcePost = "source_post", receiptReview = "receipt_review" }
+        enum Basis: String, Decodable {
+            case sourcePost = "source_post"
+            case receiptReview = "receipt_review"
+        }
         struct Presentation: Decodable {
             enum Status: String, Decodable {
-                case announced, inProgress = "in_progress", confirmed
-                case expiredUnconfirmed = "expired_unconfirmed", likelyCompleted = "likely_completed"
+                case announced
+                case inProgress = "in_progress"
+                case confirmed
+                case expiredUnconfirmed = "expired_unconfirmed"
+                case likelyCompleted = "likely_completed"
             }
             let status: Status
             let scopeKnown: Bool
@@ -114,7 +125,11 @@ enum AIHotProviderResetNews {
             let productsZh: String?
         }
         struct Estimate: Decodable {
-            enum Basis: String, Decodable { case model, source, sourceDay = "source_day", history, assumed }
+            enum Basis: String, Decodable {
+                case model, source
+                case sourceDay = "source_day"
+                case history, assumed
+            }
             let from: Date?
             let through: Date?
             let basis: Basis
@@ -218,7 +233,10 @@ enum AIHotProviderResetNews {
         static let minimumInterval: TimeInterval = 600
         static let maximumBytes = 512 * 1_024
 
-        enum Failure: Error { case invalidResponse, unavailable, retryLater(TimeInterval) }
+        enum Failure: Error {
+            case invalidResponse, unavailable
+            case retryLater(TimeInterval)
+        }
         struct Result {
             let page: Page?
             let etag: String?

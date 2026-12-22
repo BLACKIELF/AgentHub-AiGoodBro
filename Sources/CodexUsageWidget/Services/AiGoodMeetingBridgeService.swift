@@ -12,7 +12,7 @@ struct AiGoodMeetingBridgeService: Sendable {
 
     enum Route: Equatable {
         case open
-        case handoff(String) // relative to handoff, always revalidated before use
+        case handoff(String)  // relative to handoff, always revalidated before use
     }
 
     struct Status: Decodable, Equatable {
@@ -55,22 +55,26 @@ struct AiGoodMeetingBridgeService: Sendable {
     private static let markdownLimit = 8 * 1024 * 1024
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
-        let value = environment["AIGOOD_SUITE_DIR"] ??
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/AiGoodSuite").path
+        let value = environment["AIGOOD_SUITE_DIR"] ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/AiGoodSuite").path
         root = value.hasSuffix("/") ? String(value.dropLast()) : value
     }
 
     @MainActor
     static func applicationURL(workspace: NSWorkspace = .shared) -> URL? {
         guard let url = workspace.urlForApplication(withBundleIdentifier: bundleID),
-            Bundle(url: url)?.bundleIdentifier == bundleID else { return nil }
+            Bundle(url: url)?.bundleIdentifier == bundleID
+        else { return nil }
         return url
     }
 
     @MainActor
     static func launch(_ action: Action, application: URL?, completion: @escaping (Bool) -> Void) {
         guard let application, Bundle(url: application)?.bundleIdentifier == bundleID,
-            let url = URL(string: action.rawValue) else { completion(false); return }
+            let url = URL(string: action.rawValue)
+        else {
+            completion(false)
+            return
+        }
         NSWorkspace.shared.open([url], withApplicationAt: application, configuration: .init()) { running, error in
             DispatchQueue.main.async { completion(running?.bundleIdentifier == bundleID && error == nil) }
         }
@@ -82,7 +86,8 @@ struct AiGoodMeetingBridgeService: Sendable {
             url.absoluteString.hasPrefix("aigoodbro-next://meeting-handoff?manifest="),
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.fragment == nil,
             let items = parts.queryItems, items.count == 1, items[0].name == "manifest",
-            let path = items[0].value, path.hasPrefix(root + "/handoff/") else { return nil }
+            let path = items[0].value, path.hasPrefix(root + "/handoff/")
+        else { return nil }
         let relative = String(path.dropFirst(root.count + "/handoff/".count))
         guard validLocation(relative), let fd = descriptor("handoff/" + relative, directory: false) else { return nil }
         defer { close(fd) }
@@ -92,9 +97,10 @@ struct AiGoodMeetingBridgeService: Sendable {
     }
 
     private func validID(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 255 && id.utf8.allSatisfy {
-            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
-        }
+        !id.isEmpty && id.utf8.count <= 255
+            && id.utf8.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+            }
     }
 
     private func validLocation(_ value: String) -> Bool {
@@ -115,7 +121,10 @@ struct AiGoodMeetingBridgeService: Sendable {
         var fd = Darwin.open("/", flags | O_DIRECTORY)
         guard fd >= 0 else { return nil }
         for (index, part) in segments.enumerated() {
-            guard !part.isEmpty, part != ".", part != "..", !part.utf8.contains(0) else { close(fd); return nil }
+            guard !part.isEmpty, part != ".", part != "..", !part.utf8.contains(0) else {
+                close(fd)
+                return nil
+            }
             let needsDirectory = directory || index < segments.count - 1
             let next = Darwin.openat(fd, String(part), flags | (needsDirectory ? O_DIRECTORY : 0))
             close(fd)
@@ -130,7 +139,8 @@ struct AiGoodMeetingBridgeService: Sendable {
         defer { close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1,
-            info.st_size > 0, info.st_size <= limit else { return nil }
+            info.st_size > 0, info.st_size <= limit
+        else { return nil }
         var data = Data(count: Int(info.st_size))
         let complete = data.withUnsafeMutableBytes { buffer -> Bool in
             guard let base = buffer.baseAddress else { return false }
@@ -161,7 +171,8 @@ struct AiGoodMeetingBridgeService: Sendable {
     func status() -> Status? {
         guard let value = decode(Status.self, "status/aigoodmeeting-status.json"),
             value.schemaVersion == 1, value.app == "AiGoodMeeting", value.bundleId == Self.bundleID,
-            !value.version.isEmpty else { return nil }
+            !value.version.isEmpty
+        else { return nil }
         return value
     }
 
@@ -178,7 +189,8 @@ struct AiGoodMeetingBridgeService: Sendable {
     func preview(at location: String) -> Preview? {
         guard let item = manifest(at: location),
             let data = read("handoff/inbox/\(item.id)/meeting-context.md", limit: Self.markdownLimit),
-            let text = String(data: data, encoding: .utf8), !text.utf8.contains(0) else { return nil }
+            let text = String(data: data, encoding: .utf8), !text.utf8.contains(0)
+        else { return nil }
         return Preview(manifest: item, markdown: text)
     }
 
@@ -193,7 +205,10 @@ struct AiGoodMeetingBridgeService: Sendable {
         var packets = [InboxEntry]()
         if let latest { packets.append(InboxEntry(manifest: latest, location: "latest.json")) }
         guard let fd = descriptor("handoff/inbox", directory: true) else { return packets }
-        guard let stream = fdopendir(fd) else { close(fd); return packets }
+        guard let stream = fdopendir(fd) else {
+            close(fd)
+            return packets
+        }
         defer { closedir(stream) }
         var entries = [(String, time_t)]()
         while let entry = readdir(stream), entries.count < 4096 {
@@ -201,7 +216,8 @@ struct AiGoodMeetingBridgeService: Sendable {
             let name = withUnsafeBytes(of: &raw) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
             var info = stat()
             guard validID(name), name != latest?.id, fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
-                info.st_mode & S_IFMT == S_IFDIR else { continue }
+                info.st_mode & S_IFMT == S_IFDIR
+            else { continue }
             entries.append((name, info.st_mtimespec.tv_sec))
         }
         for (id, _) in entries.sorted(by: { $0.1 > $1.1 }).prefix(32) {

@@ -339,8 +339,9 @@ final class MessageChannelsController: ObservableObject {
 
     func setPersonalChatThread(_ id: String) {
         guard !credentialWriteInFlight, id != personalChatThreadID || personalChatNeedsConfirmation,
-            id.isEmpty || UUID(uuidString: id) != nil
-                && (id == personalChatThreadID || id == personalAutomaticThreadID || personalChatTargets.contains(where: { $0.id == id })),
+            id.isEmpty
+                || UUID(uuidString: id) != nil
+                    && (id == personalChatThreadID || id == personalAutomaticThreadID || personalChatTargets.contains(where: { $0.id == id })),
             id.isEmpty || personalChatAuthorizationFingerprint() != nil
         else { return }
         cancelPersonalBotTasks()

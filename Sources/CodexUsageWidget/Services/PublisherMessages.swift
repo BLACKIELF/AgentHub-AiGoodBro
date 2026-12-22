@@ -218,10 +218,12 @@ final class PublisherMessageMonitor: ObservableObject {
         self.notify = notify
         refresh()
         let epoch = generation
-        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true, block: Timer.announcementTick { [weak self] in
-            guard let self, self.generation == epoch else { return }
-            self.refresh()
-        })
+        timer = Timer.scheduledTimer(
+            withTimeInterval: 300, repeats: true,
+            block: Timer.announcementTick { [weak self] in
+                guard let self, self.generation == epoch else { return }
+                self.refresh()
+            })
         timer?.tolerance = 30
     }
 
