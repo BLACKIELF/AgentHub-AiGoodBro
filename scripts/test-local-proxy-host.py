@@ -165,6 +165,7 @@ with tempfile.TemporaryDirectory(prefix='aigoodbro-proxy-host-fixture-', dir=(st
         files[-1]=root/'scripts/LocalProxyForceQuitFixture.swift'
         files.insert(-1, root/'Sources/CodexUsageWidget/Domain/AntigravityProxyAccount.swift')
         files.insert(-1, service/'AntigravityProxyKeychain.swift')
+        files.insert(-1, service/'MagpieAccountReader.swift')
         files.insert(-1, service/'AntigravityProxyStore.swift')
     else:
         files.insert(-1, root/'scripts/test-local-proxy-host-control.swift')
@@ -490,7 +491,8 @@ record({'event': 'command', 'runID': configuration['runID'], 'command': 'stop'})
                    Path(__file__)]
         if force_quit:
             originals += [root/'Sources/CodexUsageWidget/Domain/AntigravityProxyAccount.swift',
-                          service/'AntigravityProxyKeychain.swift', service/'AntigravityProxyStore.swift']
+                          service/'AntigravityProxyKeychain.swift', service/'MagpieAccountReader.swift',
+                          service/'AntigravityProxyStore.swift']
         (evidence/'manifest.json').write_text(json.dumps({
             'fixture':'stop-responsive' if stop_responsive else 'cleanup-retry' if cleanup_retry else 'force-quit' if force_quit else 'host',
             'compiledFiles':[{'name':source.name,'sha256':hashlib.sha256(source.read_bytes()).hexdigest()} for source in files],

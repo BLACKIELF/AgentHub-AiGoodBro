@@ -141,7 +141,7 @@ struct NativeHostFixture {
         require(credentials.reads == 0 && store.phase == .stopped, "init read credentials or launched")
         await store.start()
         require(
-            store.phase == .running && store.port == 18081 && credentials.reads == 1,
+            store.phase == .running && store.port == 18081 && credentials.reads == 2,
             "start did not bind private helper: \(scenario)")
         require(Set(store.availableProviders) == Set(AntigravityProxyProvider.allCases), "ready omitted registered providers")
         return (store, credentials, directory)

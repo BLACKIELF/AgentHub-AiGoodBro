@@ -12,6 +12,7 @@ if [ -d /Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk ]; then SDK=/Lib
 xcrun swiftc -parse-as-library -sdk "$SDK" -module-cache-path "$RUN/swift-cache" \
   "$ROOT/Sources/CodexUsageWidget/Domain/AntigravityProxyAccount.swift" \
   "$ROOT/Sources/CodexUsageWidget/Services/AntigravityProxyKeychain.swift" \
+  "$ROOT/Sources/CodexUsageWidget/Services/MagpieAccountReader.swift" \
   "$ROOT/Sources/CodexUsageWidget/Services/AntigravityProxyStore.swift" \
   "$SOURCE/fixtures/NativeHostFixture.swift" -o "$RUN/fixture"
 "$RUN/fixture" "$RUN/mock-helper" "$RUN/state"
