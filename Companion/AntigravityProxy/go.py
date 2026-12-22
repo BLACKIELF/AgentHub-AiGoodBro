@@ -18,8 +18,9 @@ MANIFEST = "upstream-patches/manifest.json"
 MODULE = "github.com/router-for-me/CLIProxyAPI/v8"
 VERSION = "v8.0.38"
 COMMIT = "0db19025571684b198a2ef508f99b41c717337e8"
-MANIFEST_SHA256 = "145e5e913a3ccd3400c529d169d110666916299746e2587ca2123f77cea27876"
+MANIFEST_SHA256 = "91a42eea49566e7bbb4701963fe55757796238b954974a7a76361c74366551ff"
 APPROVED = {
+    "internal/runtime/executor/helps/json_retry_helpers.go": "251c401d951a18cd7d91f216ca08301cacb63126",
     "internal/runtime/executor/claude_executor_execute.go": "c2dfec28d57221be9e042d33e2e1e0da58b16542",
     "internal/translator/claude/openai/chat-completions/claude_openai_response.go": "c2dfec28d57221be9e042d33e2e1e0da58b16542",
     "internal/translator/claude/openai/responses/claude_openai-responses_response.go": "d495e24cbc3965a28afd1ebdd4160eb2b7febb0e",
@@ -228,6 +229,9 @@ def prepare_source(directory, environment, source=SOURCE):
     build_source.mkdir()
     for path in sorted(source.glob("*.go")):
         shutil.copyfile(path, build_source / path.name)
+    # These assertions target the reviewed SDK, not the pristine Go module.
+    suite = "provider_backports_test.go"
+    write_generated(build_source / suite, regular_bytes(source / "upstream-patches/testdata" / suite))
     for name in ("go.mod", "go.sum"):
         shutil.copyfile(source / name, build_source / name)
     modfile = build_source / "go.mod"
@@ -249,7 +253,7 @@ def main():
     environment = dict(os.environ, GOWORK="off")
     root = args.build_root or Path(environment.get("AIGOODBRO_PROVIDER_BUILD_ROOT", SOURCE.parents[1] / "build/provider-upstream"))
     root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".claude-truncation-1027v1-", dir=root) as temporary:
+    with tempfile.TemporaryDirectory(prefix=".provider-backports-", dir=root) as temporary:
         build_source, _, _ = prepare_source(Path(temporary), environment)
         return subprocess.call(["go", args.command, *flags], cwd=build_source, env=environment)
 

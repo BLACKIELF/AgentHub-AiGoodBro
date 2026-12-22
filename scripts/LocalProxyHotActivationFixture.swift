@@ -101,15 +101,16 @@ extension LocalProxyHostFixtures {
             store.rebuildRows()
             let credentialGate = scenario.hasPrefix("credentials_busy") ? HotCredentialGateFixture() : nil
             defer { credentialGate?.finish() }
+            var credentialRotation: Task<Void, Error>?
             if scenario == "credentials_busy_then_ready" {
                 // A normal quota reader can rotate the same identity's token
                 // before releasing its gate. The retry must use the new snapshot.
-                Task { @MainActor in
+                credentialRotation = Task { @MainActor in
+                    defer { credentialGate?.unlock() }
                     try await Task.sleep(nanoseconds: 250_000_000)
                     let observed = Date()
                     usage.profiles[2].lastSnapshot?.fetchedAt = observed
                     try writeCredentials(usage.profiles[2], issuedAt: observed.timeIntervalSince1970 - 0.01)
-                    credentialGate?.unlock()
                 }
             }
             if scenario == "login_expired" { try writeCredentials(added, expired: true) }
@@ -155,6 +156,7 @@ extension LocalProxyHostFixtures {
                 continue
             }
             let task = Task { @MainActor in await store.hotActivateAccount(id: added.id) }
+            try await credentialRotation?.value
             if ["credentials_busy_timeout", "credentials_busy_cancel", "credentials_busy_run_changed", "login_expired"].contains(scenario) {
                 let began = ProcessInfo.processInfo.systemUptime
                 if scenario == "credentials_busy_cancel" || scenario == "credentials_busy_run_changed" {

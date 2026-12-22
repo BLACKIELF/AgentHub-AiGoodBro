@@ -463,6 +463,8 @@ struct CodexAccountManagerView: View {
     }
     var screenshotRequests: AnyPublisher<NSWindow, Never> = Empty().eraseToAnyPublisher()
     var guideRequests: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    private let meetingRequests: AnyPublisher<MeetingHandoffRequest, Never>
+    @State private var meetingRequest: MeetingHandoffRequest?
     var onSaveWorkspaceScreenshot: () -> Void = {}
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -573,6 +575,7 @@ struct CodexAccountManagerView: View {
         store: UsageStore, settings: AppSettings, paletteCatalog: PaletteCatalog,
         screenshotRequests: AnyPublisher<NSWindow, Never> = Empty().eraseToAnyPublisher(),
         guideRequests: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
+        meetingRequests: AnyPublisher<MeetingHandoffRequest, Never> = Empty().eraseToAnyPublisher(),
         onSaveWorkspaceScreenshot: @escaping () -> Void = {},
         localCLIAccounts: LocalCLIAccountStore? = nil,
         localProxy: LocalProxyQueueStore? = nil,
@@ -590,6 +593,7 @@ struct CodexAccountManagerView: View {
         self.previewForecastBy = store.isPreview ? previewForecastBy : nil
         self.screenshotRequests = screenshotRequests
         self.guideRequests = guideRequests
+        self.meetingRequests = meetingRequests
         self.onSaveWorkspaceScreenshot = onSaveWorkspaceScreenshot
         _localCLIAccounts = StateObject(wrappedValue: localCLIAccounts ?? LocalCLIAccountStore())
         _localProxy = StateObject(wrappedValue: localProxy ?? LocalProxyQueueStore(usageStore: store))
@@ -632,8 +636,17 @@ struct CodexAccountManagerView: View {
         VStack(spacing: 0) {
             fixedWorkspaceHeader
             Divider()
-            ScrollView(showsIndicators: true) {
-                workspaceContent
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: true) {
+                    workspaceContent
+                }
+                .onReceive(meetingRequests) { request in
+                    guard !store.isPreview else { return }
+                    showingHome = true
+                    professionalSection = .overview
+                    meetingRequest = request
+                    DispatchQueue.main.async { proxy.scrollTo("meeting-link", anchor: .top) }
+                }
             }
         }
         .padding(.leading, 64)
@@ -911,6 +924,9 @@ struct CodexAccountManagerView: View {
 
     private var workspaceContent: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !store.isPreview && (showingHome || selectedLocalCLI != nil) {
+                AiGoodMeetingLinkView(language: language, request: $meetingRequest).id("meeting-link")
+            }
             if showingHome {
                 homeOverview
             } else if let selectedLocalCLI {
@@ -3589,7 +3605,7 @@ struct CodexAccountManagerView: View {
     }
 }
 
-private struct HomeAntigravityQuotaWindow: Equatable {
+struct HomeAntigravityQuotaWindow: Equatable {
     enum Pool: String, CaseIterable {
         case claudeAndGPT = "Claude + GPT"
         case gemini = "Gemini"

@@ -2,6 +2,7 @@ import CoreFoundation
 import CryptoKit
 import Darwin
 import Foundation
+import LocalAuthentication
 import Security
 
 /// Subscription credentials never enter profile JSON, logs, or the UI. Reads do
@@ -876,11 +877,18 @@ struct ClaudeSubscriptionService {
                 || (basename == "node" && lower.contains("/claude/"))
         }
     }
-    static func readKeychain(_ service: String, _ account: String) throws -> Data? {
-        let query: [CFString: Any] = [
+    private static func keychainQuery(_ service: String, _ account: String) -> [CFString: Any] {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        return [
             kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
-            kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne, kSecUseAuthenticationUI: kSecUseAuthenticationUIFail,
+            kSecUseAuthenticationContext: context,
         ]
+    }
+    static func readKeychain(_ service: String, _ account: String) throws -> Data? {
+        var query = keychainQuery(service, account)
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
@@ -888,9 +896,7 @@ struct ClaudeSubscriptionService {
         return data
     }
     static func writeKeychain(_ service: String, _ account: String, _ data: Data?) throws {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account, kSecUseAuthenticationUI: kSecUseAuthenticationUIFail,
-        ]
+        let query = keychainQuery(service, account)
         guard let data else {
             let status = SecItemDelete(query as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.unavailable }

@@ -12,6 +12,7 @@ struct TokenMonitorFloatingBubbleAccount: Equatable {
     var proSevenDayOnly = false
     /// Official plan-selected headline for Edge Dock only.
     var edgeDockPrimaryMetricID: String? = nil
+    var antigravity: TokenMonitorAntigravityQuota? = nil
 }
 
 struct TokenMonitorFloatingBubbleMetric: Equatable, Identifiable {
@@ -33,6 +34,23 @@ struct TokenMonitorFloatingBubbleMetric: Equatable, Identifiable {
     var resetLabel = "—"
     /// Supply only an evidenced, display-safe cost. Absence offers no cost control.
     var costLabel: String? = nil
+
+    var remaining: Double? {
+        guard isAvailable, !sourceID.isEmpty, case .percentRemaining(let value) = value,
+            value.isFinite, (0...100).contains(value) else { return nil }
+        return value
+    }
+}
+
+/// One identity's shared limits and independent model observations. A model
+/// named Gemini is never evidence of the Gemini shared pool (or vice versa).
+struct TokenMonitorAntigravityQuota: Equatable {
+    var gemini: TokenMonitorFloatingBubbleMetric?
+    var claudeAndGPT: TokenMonitorFloatingBubbleMetric?
+    var models: [TokenMonitorFloatingBubbleMetric] = []
+    var windows: [TokenMonitorFloatingBubbleMetric] = []
+    var fetchedAt: Date?
+    var isStale = false
 }
 
 enum TokenMonitorFloatingBubbleProjection {
@@ -61,12 +79,21 @@ enum TokenMonitorFloatingBubbleProjection {
         // Ambiguous identity is not permission to guess or fall back to another account.
         guard matches.count == 1, let account = matches.first else { return result }
         result.accountName = account.accountName
+        if providerID == "antigravity", let quota = account.antigravity {
+            result.antigravity = quota
+            result.fetchedAt = quota.fetchedAt
+            result.isStale = quota.isStale
+            if preferences.selectedMetricID == nil {
+                result.isUnavailable = false
+                result.metricID = quota.gemini?.id
+            }
+        }
         // Existing Pro selections of the old 5h display resolve to the weekly
         // metric for this exact account, without changing saved preferences.
         let selectedMetricID =
             preferences.selectedMetricID == "five-hour"
                 && account.providerID == "codex" && account.proSevenDayOnly
-            ? "seven-day" : preferences.selectedMetricID
+            ? "seven-day" : result.metricID
         result.metricID = selectedMetricID
         let metrics = account.metrics.filter { $0.id == selectedMetricID }
         guard metrics.count == 1, let metric = metrics.first else { return result }

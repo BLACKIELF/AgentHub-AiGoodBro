@@ -419,9 +419,11 @@ record({'event': 'command', 'runID': configuration['runID'], 'command': 'stop'})
 ''')
                     mutation=os.environ.get('PROXY_DYNAMIC_HTTP_MUTATION', '')
                     if mutation == 'stale-active-membership':
+                        # Reset-stop also synchronizes activeIDs. Mutate only the manual toggle.
+                        toggle=declaration(content, 'func setAccountEnabled(id: String, enabled: Bool)')
                         assignment='activeIDs = preferences.enabledIDs.intersection(Set(registeredPool.keys))'
-                        assert content.count(assignment) == 1
-                        content=content.replace(assignment, '// Negative control: omit live membership synchronization.')
+                        assert content.count(toggle) == 1 and toggle.count(assignment) == 1
+                        content=content.replace(toggle, toggle.replace(assignment, '// Negative control: omit live membership synchronization.'))
                     elif mutation == 'removed-admission-revocation':
                         for guard in ['guard activeIDs.contains(request.profileID), preferences.enabledIDs.contains(request.profileID)\n        else { return .failure(.notParticipating) }',
                                       'guard activeIDs.contains(request.profileID), preferences.enabledIDs.contains(request.profileID)\n            else { return .notParticipating }',

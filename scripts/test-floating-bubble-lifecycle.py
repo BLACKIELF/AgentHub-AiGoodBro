@@ -9,6 +9,7 @@ root = Path(__file__).resolve().parent.parent
 app = (root / 'Sources/CodexUsageWidget/App/AppLifecycle.swift').read_text()
 view = (root / 'Sources/CodexUsageWidget/UI/TokenMonitorFloatingBubbleView.swift').read_text()
 domain = (root / 'Sources/CodexUsageWidget/Domain/TokenMonitorFloatingBubbleGeometry.swift').read_text()
+projection = (root / 'Sources/CodexUsageWidget/Domain/TokenMonitorFloatingBubbleProjection.swift').read_text()
 
 def method(source, signature):
     start = source.index(signature)
@@ -25,7 +26,7 @@ values = domain[domain.index('struct TokenMonitorFloatingBubblePreferences:'):]
 script = '''import Foundation
 import AppKit
 import Combine
-struct WidgetLanguage {
+struct WidgetLanguage: Equatable {
     func text(_ a: String, _ b: String) -> String { b }
     func dateTime(_ date: Date) -> String { "reset" }
 }
@@ -34,13 +35,37 @@ enum AgentNavCatalog {
     static func displayName(_ id: String) -> String { id }
 }
 @MainActor final class AppSettings {
-    @Published var floatingBubble = TokenMonitorFloatingBubblePreferences()
+    @Published var floatingBubble = TokenMonitorFloatingBubblePreferences(
+        selectedProviderID: "codex", selectedProfileID: "fixture", selectedMetricID: "five-hour")
     @Published var language = WidgetLanguage()
+    @Published var paletteID = "default"
+    @Published var themeMode = Theme()
+    @Published var workspaceGlass = false
 }
-struct Quota { var remainingPercent: Double?; var resetsAt: Date? = nil }
-struct Snapshot { var fiveHourQuota: Quota? }
+struct Theme { var preferredColorScheme: String? }
+struct Quota { var id: String; var resetsAt: Date? }
+struct LocalReading { var windows: [Quota]; var quotaObservations: [Quota] }
+@MainActor final class LocalAccounts {
+    @Published var profiles: [String] = []
+    @Published var quotas: [String: LocalReading] = [:]
+    @Published var stale = Set<String>()
+}
 @MainActor final class Store: ObservableObject {
-    @Published var snapshot = Snapshot(fiveHourQuota: Quota(remainingPercent: 37))
+    @Published var profiles = [TokenMonitorFloatingBubbleAccount(
+        providerID: "codex", providerName: "Codex", accountID: "fixture", accountName: "alias",
+        metrics: [.init(id: "five-hour", name: "5h", sourceID: "fixture", fetchedAt: nil, value: .percentRemaining(37))])]
+}
+@MainActor enum FloatingBubbleEvidence {
+    static func make(store: Store, localAccounts: LocalAccounts, language: WidgetLanguage) -> [TokenMonitorFloatingBubbleAccount] {
+        store.profiles
+    }
+}
+struct NativePaletteRoot<Content> {
+    var content: Content
+    var catalog: String
+    var paletteID: String
+    var preferredColorScheme: String?
+    var glass: Bool
 }
 // In-memory view and host doubles: no AppKit window is created.
 struct TokenMonitorFloatingBubbleView {
@@ -59,11 +84,16 @@ final class NSHostingView<T> {
 }
 final class Panel {
     var frame = NSRect(x: 333, y: 444, width: 304, height: 168)
-    var contentView: NSHostingView<TokenMonitorFloatingBubbleView>?
+    var contentView: NSHostingView<NativePaletteRoot<TokenMonitorFloatingBubbleView>>?
 }
 @MainActor final class Bubble {
     var panel: Panel? = Panel()
-    var hosting: NSHostingView<TokenMonitorFloatingBubbleView>?
+    var hosting: NSHostingView<NativePaletteRoot<TokenMonitorFloatingBubbleView>>?
+    var paletteCatalog = "local"
+    var paletteID = "default"
+    var preferredColorScheme: String?
+    var glass = false
+    func fitExpandedContent(_ host: NSHostingView<NativePaletteRoot<TokenMonitorFloatingBubbleView>>, panel: Panel) {}
     var isCollapsed = false
     var side = "left"
     var language = WidgetLanguage()
@@ -77,10 +107,13 @@ final class Panel {
     func toggle() {}
 '''+method(view, '    func refreshContent() {')+'''
 }
-'''+values+'\n'+session+'''
+'''+values+'\n'+projection+'\n'+session+'''
 @MainActor final class Owner: TokenMonitorFloatingBubbleSessionOwner {
     let settings = AppSettings()
     let store = Store()
+    let localCLIAccounts = LocalAccounts()
+    let paletteCatalog = "local"
+    var floatingBubbleExpiryTimer: Timer?
     let floatingBubbleController = Bubble()
     var floatingBubbleEnabled = false
     var floatingBubbleShuttingDown = false
@@ -92,24 +125,24 @@ final class Panel {
 }
 @MainActor func runTests() {
     var owner: Owner? = Owner()
-    weak var weakOwner = owner
+    let ownerReleased = { [weak owner] in owner == nil }
     TokenMonitorFloatingBubbleSession.owner = owner
     let settings = owner!.settings
     let bubble = owner!.floatingBubbleController
     owner!.syncFloatingBubble()
-    assert(bubble.shows == 0 && bubble.closes == 1)
+    assert(bubble.shows == 0 && bubble.closes == 0)
     TokenMonitorFloatingBubbleSession.show(settings: settings, language: WidgetLanguage())
     assert(settings.floatingBubble.enabled && bubble.shows == 1)
     assert(bubble.snapshot.percentRemaining == 37 && !bubble.snapshot.isUnknown)
     let draggedFrame = bubble.panel!.frame
     let host = bubble.hosting
-    owner!.store.snapshot.fiveHourQuota = Quota(remainingPercent: 19)
+    owner!.store.profiles[0].metrics[0].value = .percentRemaining(19)
     owner!.syncFloatingBubble()
     assert(bubble.shows == 1 && bubble.snapshot.percentRemaining == 19)
     assert(bubble.panel!.frame == draggedFrame && bubble.hosting === host)
     var edits = 0
     bubble.onOpenEditor = { edits += 1 }
-    bubble.hosting!.rootView.onOpenEditor()
+    bubble.hosting!.rootView.content.onOpenEditor()
     assert(edits == 1)
     settings.floatingBubble.selectedProviderID = "claude"
     owner!.syncFloatingBubble()
@@ -117,12 +150,15 @@ final class Panel {
     assert(bubble.snapshot.percentRemaining == nil && bubble.snapshot.isUnknown)
     assert(bubble.snapshot.costLabel == "—" && !bubble.snapshot.isZero)
     settings.floatingBubble.selectedProviderID = nil
-    owner!.store.snapshot.fiveHourQuota = Quota(remainingPercent: 7)
+    owner!.store.profiles[0].metrics[0].value = .percentRemaining(7)
+    owner!.syncFloatingBubble()
+    assert(bubble.snapshot.isUnavailable && bubble.snapshot.percentRemaining == nil)
+    settings.floatingBubble.selectedProviderID = "codex"
     TokenMonitorFloatingBubbleSession.show(settings: settings, language: WidgetLanguage())
     assert(bubble.snapshot.percentRemaining == 7 && bubble.shows == 2)
     settings.floatingBubble.enabled = false
     owner!.syncFloatingBubble()
-    assert(bubble.closes == 2 && owner!.editorCloses == 2)
+    assert(bubble.closes == 1 && owner!.editorCloses == 1)
     let other = AppSettings()
     TokenMonitorFloatingBubbleSession.show(settings: other, language: WidgetLanguage())
     assert(!other.floatingBubble.enabled && bubble.shows == 2)
@@ -131,19 +167,25 @@ final class Panel {
     owner!.syncFloatingBubble()
     assert(!settings.floatingBubble.enabled && bubble.shows == 2)
     owner = nil
-    assert(weakOwner == nil && TokenMonitorFloatingBubbleSession.owner == nil)
+    assert(ownerReleased() && TokenMonitorFloatingBubbleSession.owner == nil)
     TokenMonitorFloatingBubbleSession.show(settings: settings, language: WidgetLanguage())
     let timed = Owner()
     timed.setupFloatingBubbleSync()
     timed.settings.floatingBubble.enabled = true
-    timed.store.snapshot.fiveHourQuota = Quota(remainingPercent: 81)
+    timed.store.profiles[0].metrics[0].value = .percentRemaining(81)
     assert(timed.floatingBubbleController.shows == 0)
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     assert(timed.floatingBubbleController.shows == 1)
     assert(timed.floatingBubbleController.snapshot.percentRemaining == 81)
+    timed.settings.floatingBubble.selectedProviderID = "antigravity"
+    timed.localCLIAccounts.quotas["fixture"] = LocalReading(
+        windows: [], quotaObservations: [Quota(id: "model", resetsAt: Date().addingTimeInterval(15))])
+    timed.syncFloatingBubble()
+    assert(timed.floatingBubbleExpiryTimer?.isValid == true)
+    let timer = timed.floatingBubbleExpiryTimer
     timed.settings.floatingBubble.enabled = false
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-    assert(!timed.floatingBubbleEnabled)
+    assert(!timed.floatingBubbleEnabled && timer?.isValid == false)
     print("PASS: Combine deferred willSet delivery")
     print("PASS: production Session + AppDelegate sync/show + controller refreshContent; window/store/settings doubles")
 }

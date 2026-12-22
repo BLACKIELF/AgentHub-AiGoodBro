@@ -5,6 +5,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import platform
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,7 @@ def main() -> None:
             frozen.write_bytes(snapshots[path])
             sources.append(frozen)
         compiled = subprocess.run(
-            ["swiftc", "-O", "-parse-as-library", "-module-cache-path", str(folder / "modules"), *map(str, sources), str(combined), "-o", str(executable)],
+            ["swiftc", "-target", f"{platform.machine()}-apple-macos13.0", "-O", "-parse-as-library", "-module-cache-path", str(folder / "modules"), *map(str, sources), str(combined), "-o", str(executable)],
             cwd=ROOT,
             capture_output=True, text=True,
         )

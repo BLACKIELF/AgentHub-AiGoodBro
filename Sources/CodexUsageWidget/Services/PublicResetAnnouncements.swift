@@ -441,6 +441,14 @@ struct PublicResetDeliveryLock {
     }
 }
 
+extension Timer {
+    /// Both announcement monitors schedule on the main run loop. Run the
+    /// actor-isolated check in this tick so stop/reconfigure cannot race a queued task.
+    @MainActor static func announcementTick(_ action: @escaping @MainActor @Sendable () -> Void) -> @Sendable (Timer) -> Void {
+        { _ in MainActor.assumeIsolated { action() } }
+    }
+}
+
 /// UI-facing state is published only from the MainActor-owned delivery path.
 /// Network and history work still suspend through async URLSession calls, but
 /// no continuation may publish into Combine/SwiftUI from a generic executor.
@@ -589,12 +597,10 @@ final class PublicResetAnnouncementMonitor: ObservableObject {
         guard !preview || fixtureScheduling, enabled, !stopped else { return }
         check()
         let epoch = generation
-        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.isCurrent(epoch) else { return }
-                self.check()
-            }
-        }
+        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true, block: Timer.announcementTick { [weak self] in
+            guard let self, self.isCurrent(epoch) else { return }
+            self.check()
+        })
         timer?.tolerance = 30
     }
 

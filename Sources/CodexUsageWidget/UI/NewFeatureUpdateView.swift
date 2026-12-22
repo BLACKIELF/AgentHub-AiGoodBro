@@ -26,8 +26,8 @@ struct NewFeatureUpdateView: View {
                         .font(.system(size: 20, weight: .semibold))
                     Text(
                         language.text(
-                            "反重力双额度环、成本币种切换和更清晰的图标。",
-                            "Two Antigravity quota rings, cost currency selection, and sharper icons.")
+                            "4.0.0 · 会议交接、双额度浮窗与重置时间。",
+                            "4.0.0 · Meeting handoffs, floating quota rings and reset times.")
                     )
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
@@ -79,15 +79,15 @@ struct NewFeatureSetupControls: View {
                 featureHeading(language.text("本次更新", "What's new"), symbol: "arrow.triangle.2.circlepath")
                 Text(
                     language.text(
-                        "主页的反重力账号可查看 Claude + GPT 和 Gemini 两组额度。用量统计的成本估算可切换 RMB 或 USD。重置区显示最新公开公告，Magpie 额度沿用其上次读数。",
-                        "Antigravity accounts show separate Claude + GPT and Gemini quota rings. Estimated usage cost can be displayed in RMB or USD. The reset area shows the latest public notice, and Magpie quotas use its last reading."
+                        "在主页或本地 CLI 页打开 AiGoodMeeting 4.0，开始录音或查看最近会议。展开会议交接包，核对纪要与转写后点复制，再到 CLI 粘贴发送。未安装会议应用时仍可使用其他功能。",
+                        "Open AiGoodMeeting 4.0 from Home or a local CLI page to start recording or check recent meetings. Review the handoff before copying it and pasting it into your CLI. The rest of the app works independently."
                     )
                 )
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(
                     language.text(
-                        "修复主页历史统计被合法记录阻断、使用时长不显示的问题。同一数据来源正在更新时保留上次图表并标明状态；切换来源后清除旧图，继续以 Token Monitor 的实际数据为准。",
-                        "Fixes valid history records blocking home statistics and hiding usage duration. While the same data source updates, the previous chart remains with its status marked; switching sources clears the old chart. Token Monitor remains the source of truth."
+                        "悬停或点按反重力浮窗，查看 Gemini 与 Claude + GPT 额度环、重置时间和各模型余量。缺少有效读数时显示未知。修正了独立模型分组和反代重试时间解析。",
+                        "Hover over or click the Antigravity dock to inspect Gemini and Claude + GPT rings, reset times and model limits. Missing values stay unknown. Independent model grouping and proxy retry timing have been corrected."
                     )
                 )
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -166,8 +166,8 @@ struct NewFeatureSetupControls: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Text(
                     language.text(
-                        "飞书和微信的生成通知共用内容，统一北京时间，日期不含年份，并附“消息来源：aigoodbro.com”尾标，不再附原帖链接。重置卡按同一账号、同一额度池的官方前后快照核对增减；减少原因未知时如实说明。",
-                        "Generated Feishu and WeChat notifications share content, Beijing time with the year omitted and the source footer aigoodbro.com, without original-post links. Reset-card changes compare official snapshots for the same account and quota pool; unknown reasons for decreases stay explicit."
+                        "飞书和微信的生成通知共用内容，统一北京时间，日期不含年份，不再附原帖链接。重置卡按同一账号、同一额度池的官方前后快照核对增减；减少原因未知时如实说明。",
+                        "Generated Feishu and WeChat notifications share content, Beijing time with the year omitted, without original-post links. Reset-card changes compare official snapshots for the same account and quota pool; unknown reasons for decreases stay explicit."
                     )
                 )
                 .font(.system(size: 12)).foregroundStyle(.secondary)

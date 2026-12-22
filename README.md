@@ -1,4 +1,4 @@
-# AiGoodBro · AgentHub（3.0.0）
+# AiGoodBro · AgentHub（4.0.0）
 
 **把额度、用量、重置消息和本机任务放在一页看清；需要时，让任务使用自己的 Codex 账号池。**
 
@@ -6,11 +6,16 @@ AiGoodBro 是面向个人自用的 macOS AI 工作台。它集中查看 Codex �
 
 [中文] | [English](README.en.md)
 
-**当前发布版本：3.0.0（161）· 1028v1。** 修复主页统计与使用时长显示，反代停止与清理改为后台限时处理，二次确认后可强制退出；保留已有账号、规则与外观，并收录此前通过审查的用量解析、消息凭据恢复和上游适配。软件内更新介绍同步。[发布与下载](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/tag/v3.0.0) · [完整变化与验证边界](docs/release-notes-v3.0.0.md)。
+**AiGoodBro 4.0.0 (180) · 1222v1 · macOS 13+ · 本地候选版**　[发行说明与校验值](docs/release-notes-v4.0.0.md) · [上游审查](docs/upstream-adoption-review-v4.md)
+
+- **会议联动**　从主页或本地 CLI 工作区打开 AiGoodMeeting 4.0.0、开始录音，查看最近会议与录音快照的更新时间。在 AiGoodMeeting 中选择“一键交给 AiGoodBro”，核对交接包里的建议、纪要和转写后点“复制给本地 CLI”。粘贴与提交由你确认。没有安装会议应用也能查看已有交接包。
+- **右侧浮窗**　选择反重力账号，悬停或点按即可查看 Gemini 和 Claude + GPT 两组额度、各模型余量及重置时间。优先显示 Gemini。缺失、过期和实测为零分别处理。
+- **稳定性**　修正模型分组和重试时间解析，防止迟到的请求缩短限流冷却。保留账号隔离、已有反代设置与禁用内嵌 OAuth 的限制。
+- **旧会话续接**　如果 Codex 拒绝更改旧会话的提供方，请从原会话创建分支继续。原会话保留，停用代理后可在新分支中继续。
 
 **Windows 3.0.0 独立发布。** 提供本地工作台、目录关联、额度读取和隔离终端工作流，按 Windows 构建与测试，不要求与 macOS 功能完全一致。[Windows 功能和安装说明](windows/README.md)。
 
-下载：[DMG（Apple Silicon）](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/AiGoodBro-3.0.0-mac-arm64.dmg) · [macOS ZIP 备用包](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/AiGoodBro-3.0.0-161-1028v1-mac-arm64.zip) · [Windows MSI](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/CodexAccountManagerNext-3.0.0-windows-x86_64.msi) · [Windows EXE](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/CodexAccountManagerNext-3.0.0-windows-x86_64-setup.exe)
+Apple Silicon 安装包为 `AiGoodBro-4.0.0-mac-arm64.dmg`，附同名 `.sha256`。本次只在本地打包，历史版本见 [GitHub Releases](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases)。
 
 **宣传片与界面展示 · 1012v1：** [中文原片（48 秒 MP4）](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v2.5.0/AiGoodBro-demo-1011v4.mp4) · [English（48 秒 MP4）](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v2.5.0/AiGoodBro-English-1011v1.mp4) · [英文展示源码](docs/showcase/1012v1/README.md) · [英文完整资料包（ZIP，含英文原视频）](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v2.5.0/AiGoodBro-Showcase-1012v2.zip)
 
@@ -209,16 +214,18 @@ AiGoodBro 是面向个人自用的 macOS AI 工作台。它集中查看 Codex �
 
 ## 16 · 下载、升级与构建
 
-macOS 包面向 **macOS 13+、Apple Silicon ARM64**，沿用固定本地签名身份，未做 Apple 公证。Windows x86_64 单独提供 MSI / NSIS EXE，功能范围见 [Windows 说明](windows/README.md)。原有 Release 和安装包保留；9.6.x 旧客户端仍需手动下载覆盖。准备升级时，先结束任务、停止反代、正常退出并备份旧 App 和本机数据；macOS 覆盖后核对 **3.0.0（161）／1028v1**。
-
-构建、包内容、签名与校验值按本次产物独立核验，结果见 [3.0.0 发布记录](docs/release-notes-v3.0.0.md)和 [GitHub Actions](https://github.com/BLACKIELF/AgentHub-AiGoodBro/actions)。本轮发布不替换正在运行的安装版；历史反代断开的底层现场原因、长期真实调用、全部登录和通知送达仍有待实机验收，不用旧版本测试代替本包验证。
-
-以下按本次版本标签构建：
+本次候选包适用于 **macOS 13 及以上的 Apple Silicon Mac**，采用本地临时签名，未做 Apple 公证。先在同一目录执行下列校验。升级前请备份本机数据、完成任务、停止反代并正常退出旧版本。
 
 ```sh
-git clone --branch v3.0.0 https://github.com/BLACKIELF/AgentHub-AiGoodBro.git AiGoodBro-3.0.0
-cd AiGoodBro-3.0.0
-make build
+shasum -a 256 -c AiGoodBro-4.0.0-mac-arm64.dmg.sha256
+```
+
+在本分支的仓库根目录构建，需将以下两个变量指向已核验的官方 arm64 DMG 和其中只读挂载的运行时。
+
+```sh
+make release-package RELEASE_ARCHITECTURES=arm64 \
+  TOKEN_MONITOR_DESKTOP_DMG="$TOKEN_MONITOR_DESKTOP_DMG" \
+  TOKEN_MONITOR_DESKTOP_RUNTIME="$TOKEN_MONITOR_DESKTOP_RUNTIME"
 ```
 
 macOS 构建需要 Go 1.26+ 和经 SHA256 校验的 Token Monitor 0.68.0 macOS 运行时；本版在该界面基线上回移指定修复，不提供 Intel Mac 包。Windows 使用自己的 Rust / Tauri / Node 构建流程，见 [Windows 构建说明](windows/README.md)。
@@ -233,16 +240,16 @@ macOS 构建需要 Go 1.26+ 和经 SHA256 校验的 Token Monitor 0.68.0 macOS �
 |---|---|
 | [Tencent/openclaw-weixin 2.4.9](https://github.com/Tencent/openclaw-weixin/tree/24de5c9eb0dd5e595d7e2d090ed8a3f82870d42c) | iLink 协议与扫码流程的原生适配；保留 MIT 声明，不安装 OpenClaw。 |
 | [codexU](https://github.com/shanggqm/codexU) | 历史固定源码的二次开发与宿主适配；SwiftUI、额度、配色和 Windows 基础由 AiGoodBro 继续维护。 |
-| [Token Monitor v0.68.0](https://github.com/Javis603/token-monitor/tree/5d2db368d8313415763860d594de00e46a663418) | 固定 0.68.0 界面与官方 macOS 运行时的宿主适配；本版选择性回移 0.70／0.71 修复，保留统计引擎、桌面看板、图表及既有设置。 |
+| [Token Monitor v0.68.0](https://github.com/Javis603/token-monitor/tree/5d2db368d8313415763860d594de00e46a663418) | 保留现有桌面运行时，回移上游 Gemini 分组、标签和额度窗口排序修复。 |
 | [TokScale 4.18.0 fork](https://github.com/Javis603/tokscale/tree/fa5f0c13324838d1a988fda317597f9b90da7ad0) · [原项目](https://github.com/junhoyeo/tokscale) | 4.18.0 基线与固定扫描器修订，用于统计采集和定价；许可证随包保留。 |
-| [CLIProxyAPI v8.0.38](https://github.com/router-for-me/CLIProxyAPI/tree/v8.0.38) | 固定 Go SDK 的调度、Codex 执行器和 Responses 处理器宿主适配；保留身份、额度、点数底线和流式响应不重放检查。 |
+| [CLIProxyAPI v8.0.38](https://github.com/router-for-me/CLIProxyAPI/tree/v8.0.38) · [v8.0.58](https://github.com/router-for-me/CLIProxyAPI/tree/v8.0.58) | 反重力网关和 LocalProxy 分别沿用原 SDK。前者兼容两种重试字段格式，保留 Claude 截断补丁。 |
 | [Codex-Manager](https://github.com/qxcnm/Codex-Manager) | 协议适配与静态研究参考；暖号请求和 SSE 完成规则独立实现。 |
 | [Hazmat wrapper 脚本](https://github.com/dredozubov/hazmat/blob/c112d222bb53e888dd17a8927927286792f7c20e/scripts/check-codex-desktop-attach-smoke.sh) | 仅参考 `CODEX_CLI_PATH` 的 stdio wrapper 入口，未集成 Hazmat 沙箱或服务。 |
 | [BlackHole1/aswap v1.1.0](https://github.com/BlackHole1/aswap/releases/tag/v1.1.0) | Claude 多账号 CLI／Chrome 资料隔离工具的协议适配与静态参考；未复制、未打包。 |
 
 AiGoodBro 使用 [MIT 许可证](LICENSE)。第三方许可见 [`Resources/THIRD_PARTY_NOTICES.txt`](Resources/THIRD_PARTY_NOTICES.txt)、[`Companion/LocalProxy/LICENSE.CLIProxyAPI`](Companion/LocalProxy/LICENSE.CLIProxyAPI)、[`Companion/LocalProxy/LICENSE.Hazmat`](Companion/LocalProxy/LICENSE.Hazmat) 和 [`Companion/LocalProxy/THIRD-PARTY-NOTICES.txt`](Companion/LocalProxy/THIRD-PARTY-NOTICES.txt)。
 
-文档入口：[详细使用说明](docs/usage-guide.md) · [本机 CLI 额度范围](docs/local-cli-accounts.md) · [反代实现与验证](docs/local-proxy-0928v1.md) · [3.0.0 发布记录](docs/release-notes-v3.0.0.md) · [2.5.2 发布记录](docs/release-notes-v2.5.2.md) · [2.5.1 发布记录](docs/release-notes-v2.5.1.md) · [2.5.0 发布记录](docs/release-notes-v2.5.0.md) · [图片来源与校验](docs/public-ui-1012v1-promo.md) · [问题反馈](https://github.com/BLACKIELF/AgentHub-AiGoodBro/issues) · [安全说明](SECURITY.md)
+文档入口：[详细使用说明](docs/usage-guide.md) · [本机 CLI 额度范围](docs/local-cli-accounts.md) · [反代实现与验证](docs/local-proxy-0928v1.md) · [4.0.0 发布记录](docs/release-notes-v4.0.0.md) · [2.5.2 发布记录](docs/release-notes-v2.5.2.md) · [2.5.1 发布记录](docs/release-notes-v2.5.1.md) · [2.5.0 发布记录](docs/release-notes-v2.5.0.md) · [图片来源与校验](docs/public-ui-1012v1-promo.md) · [问题反馈](https://github.com/BLACKIELF/AgentHub-AiGoodBro/issues) · [安全说明](SECURITY.md)
 
 <a id="actual-screenshots"></a>
 

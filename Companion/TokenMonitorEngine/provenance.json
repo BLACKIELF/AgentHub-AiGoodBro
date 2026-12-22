@@ -97,6 +97,33 @@
         "release": "v0.87.0",
         "review": "docs/upstream-adoption-review-1107v1.md",
         "scope": "Selective limits, service-status, refresh, network and usage-accounting fixes on the retained v0.68.0 runtime. No complete application rebase or new Engine provider capability."
+      },
+      {
+        "commit": "b260a6546c6abc75343c4a231e85f17b01216620",
+        "pullRequests": [
+          1074,
+          1613
+        ],
+        "release": "v0.111.0",
+        "review": "docs/upstream-adoption-review-v4.md",
+        "reviewedFiles": {
+          "upstream/LICENSE": "250136de456c31d659e54c1804c43a27dadad175336b67226e9509d6310f923c",
+          "upstream/docs/providers/antigravity.md": "527b806fc29c3c414f39f41dd8e2d4ed1a0bb6bb338a51edc8ef83253ac59933",
+          "upstream/src/electron/providers/antigravity/oauthLogin.js": "9e8af5774e40635fb64a56951526148e5a6894d70c1715116a8fe2778d518cf1",
+          "upstream/src/shared/hubBuildRegistry.json": "b4312f50b6ad9420678938f1fa57cbe742a7099a4eba6536df05ac8157975813",
+          "upstream/src/shared/limits/core.js": "352fa605261f92bc98d055938fc65abb92c4a7da7594b1f0ffd0f4ec85ce538d",
+          "upstream/src/shared/providers/antigravity/oauth.js": "0713b92419a3cf51e1b233703523f815271ce74c8c6eec2745dd1b159cf6f53e",
+          "upstream/src/shared/providers/antigravity/probe.js": "3905ac545b349b3f6341518ae9f19d62d0a1e0a2e4639d7c0bdd9485dab00670",
+          "upstream/tests/shared/antigravityProbe.test.js": "8cb08132128f7dfb599b293d5de43affa382ba2be907caeec6e13515160ea000",
+          "upstream/worker/src/shared/hubBuildRegistry.json": "b4312f50b6ad9420678938f1fa57cbe742a7099a4eba6536df05ac8157975813",
+          "upstream/worker/src/shared/limits/core.js": "b14824911ac9d85b39b419bfdbf1b611aec7dd5b3b40eb88d08969303f1076e4"
+        },
+        "scope": "Separate named Antigravity quota groups and periods, shorten long labels deterministically and prefer finite readings. The host retains the legacy model fallback and disables embedded OAuth. Local RPC replies are bounded to 8 MiB and parse errors omit response data.",
+        "sourceCommits": [
+          "e61ef14d9dd0daa521c94f744299b62935981bd7",
+          "0afcf6fe7a4c2caad70bbdb0ac3381438721ad60"
+        ],
+        "tagObject": "fa0f2bddb6868a851c9253dd02ef29e564a8e8f6"
       }
     ],
     "commit": "5d2db368d8313415763860d594de00e46a663418",

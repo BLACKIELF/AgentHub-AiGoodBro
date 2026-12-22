@@ -145,6 +145,10 @@ require_literal Sources/CodexUsageWidget/Services/AFUnixWebSocket.swift \
   'payloadLength == 127' '共享 daemon WebSocket 缺少 64 位帧长度处理'
 require_literal Sources/CodexUsageWidget/Services/AFUnixWebSocket.swift \
   'SecRandomCopyBytes' '共享 daemon WebSocket 客户端帧缺少安全随机掩码'
+probe=Companion/TokenMonitorEngine/upstream/src/shared/providers/antigravity/probe.js
+require_literal "$probe" 'const MAX_RPC_RESPONSE_BYTES = 8 * 1024 * 1024' 'Antigravity RPC 缺少响应体上限'
+require_literal "$probe" 'if (bytes > MAX_RPC_RESPONSE_BYTES) {' 'Antigravity RPC 未阻止超限响应'
+require_literal "$probe" 'res.destroy()' 'Antigravity RPC 超限后未断开读取'
 require_swift_literal 'POSIXPipeReader.readChunk(' '一次性额度读取没有使用可返回部分数据的 POSIX 分块读取'
 require_swift_literal 'from: outputDescriptor' '一次性额度读取没有连接到独立的 POSIX pipe descriptor'
 require_swift_literal '--self-test-app-server-pipe' '缺少 app-server 部分响应读取自测入口'

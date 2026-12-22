@@ -265,6 +265,8 @@ class AsarPackageTests(unittest.TestCase):
             "assets/icon.png",
             "src/electron/providers/antigravity/oauthLogin.js",
             "src/shared/providers/antigravity/oauth.js",
+            # Reviewed Gemini pool selection and bounded RPC response handling.
+            "src/shared/providers/antigravity/probe.js",
             "src/shared/providers/grok/sessionMetadata.js",
             # Reviewed local Codex machine plan-type propagation.
             "src/shared/limits/core.js", "src/shared/providers/codex/limits.js",

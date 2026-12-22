@@ -101,7 +101,8 @@ enum TokenMonitorEdgeDockProjection {
     static func automaticItems(_ sources: [TokenMonitorFloatingBubbleAccount]) -> [TokenMonitorEdgeDockItem] {
         let connected = Set(
             sources.filter { account in
-                account.isLoggedIn
+                if account.providerID == "antigravity", account.isLoggedIn, account.antigravity != nil { return true }
+                return account.isLoggedIn
                     && account.metrics.contains { metric in
                         metric.isAvailable && !metric.sourceID.isEmpty && knownValue(metric.value)
                     }
@@ -109,8 +110,10 @@ enum TokenMonitorEdgeDockProjection {
         let ordered =
             providerOrder.filter(connected.contains)
             + connected.subtracting(providerOrder).sorted()
+        var visible = Array(ordered.prefix(3))
+        if connected.contains("antigravity"), !visible.contains("antigravity") { visible.append("antigravity") }
         return [.proxy(), .stat(.today)]
-            + Array(ordered.prefix(3)).map(TokenMonitorEdgeDockItem.limit)
+            + visible.map(TokenMonitorEdgeDockItem.limit)
             + [.stat(.liveRate)]
     }
 
@@ -143,11 +146,15 @@ enum TokenMonitorEdgeDockProjection {
     ) -> TokenMonitorEdgeDockCell {
         let providerID = item.providerID ?? ""
         let hidden = Set(item.hiddenAccountIDs)
-        let matches = sources.filter {
+        var matches = sources.filter {
             TokenMonitorEdgeDockItem.canonicalProviderID($0.providerID) == providerID && !hidden.contains($0.accountID)
                 && (item.accountID == nil || $0.accountID == item.accountID)
         }
-        let accounts = matches.map { account in
+        if providerID == "antigravity" {
+            let byID = Dictionary(grouping: matches, by: \.accountID)
+            matches.removeAll { byID[$0.accountID]?.count != 1 }
+        }
+        var accounts = matches.map { account in
             let rows = account.metrics.map { metric in
                 let available = account.isLoggedIn && metric.isAvailable && !metric.sourceID.isEmpty
                 let percent: Double?
@@ -176,7 +183,8 @@ enum TokenMonitorEdgeDockProjection {
             return TokenMonitorEdgeDockAccountRow(
                 id: account.accountID, name: account.accountName,
                 isStale: rows.contains { $0.isStale },
-                isAvailable: rows.contains { $0.isAvailable }, quotaRows: rows
+                isAvailable: rows.contains { $0.isAvailable }, quotaRows: rows,
+                antigravity: account.isLoggedIn ? account.antigravity : nil
             )
         }
         // A verified Codex plan binds the headline to its window, even if that
@@ -186,6 +194,14 @@ enum TokenMonitorEdgeDockProjection {
         // uses the tightest known window independently.
         // "active" is only resolved from a separately verified local account ID.
         let candidates: [(TokenMonitorEdgeDockAccountRow, TokenMonitorEdgeDockQuotaRow)] = accounts.compactMap { account in
+            if providerID == "antigravity" {
+                let groups = account.antigravity
+                let primary = groups?.gemini
+                return (account, TokenMonitorEdgeDockQuotaRow(
+                    id: primary?.id ?? "gemini", title: "Gemini", percentRemaining: primary?.remaining,
+                    valueLabel: nil, resetLabel: primary?.resetLabel ?? "—", fetchedAt: groups?.fetchedAt,
+                    isStale: groups?.isStale == true, isAvailable: primary?.remaining != nil))
+            }
             let primaryID =
                 providerID == "kimi"
                 ? "monthly"
@@ -235,13 +251,22 @@ enum TokenMonitorEdgeDockProjection {
         let historical =
             providerID == "codex" && item.accountID == nil && item.accountMode == .active
             && activeCodexAccountID == nil && selected != nil
+        // Open on the same account as the rail. Never combine the lowest
+        // Gemini reading with a different account's Claude + GPT window.
+        if providerID == "antigravity", let selected,
+            let index = accounts.firstIndex(where: { $0.id == selected.0.id }), index != 0
+        {
+            let first = accounts.remove(at: index)
+            accounts.insert(first, at: 0)
+        }
         let usesBoundHeadline =
-            providerID == "kimi"
+            providerID == "kimi" || providerID == "antigravity"
             || (providerID == "codex"
                 && selected.map { selected in
                     matches.first(where: { $0.accountID == selected.0.id })?.edgeDockPrimaryMetricID != nil
                 } == true)
         let severity =
+            providerID == "antigravity" ? selected?.1.percentRemaining :
             providerID == "claude" || historical
             ? nil
             : selected?.0.quotaRows

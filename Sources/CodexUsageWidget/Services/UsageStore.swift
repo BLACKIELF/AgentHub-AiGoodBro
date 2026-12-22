@@ -465,7 +465,9 @@ final class UsageStore: ObservableObject {
         resetCreditAutoTimer = nil
         scheduleResetCreditAutoReconciliation()
         guard hasStarted, preferences.isValid, !preferences.authorizedAccounts.isEmpty else { return }
-        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.checkResetCreditAuto() }
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkResetCreditAuto() }
+        }
         timer.tolerance = 3
         RunLoop.main.add(timer, forMode: .common)
         resetCreditAutoTimer = timer
@@ -765,7 +767,7 @@ final class UsageStore: ObservableObject {
         isAccountSwitchTransactionActive && accountSwitchGeneration.accepts(generation)
     }
 
-    init() {
+    @MainActor init() {
         isPreview = false
         serviceStatus = TokenMonitorServiceStatusStore()
         tokenMonitorHubSync = TokenMonitorHubSyncStore()
@@ -807,7 +809,7 @@ final class UsageStore: ObservableObject {
 
     /// Documentation fixtures never load account credentials, Keychain, audit logs or
     /// persistent token totals. All profile-store I/O is confined to the supplied sandbox.
-    init(
+    @MainActor init(
         previewProfiles: [CodexProfile],
         snapshot: UsageSnapshot,
         isolatedRoot: URL,
@@ -1671,7 +1673,7 @@ final class UsageStore: ObservableObject {
         warmingProfileID = profiles.dropFirst().first?.id
     }
 
-    static func deviceLoginTargetSelfTest() -> Bool {
+    @MainActor static func deviceLoginTargetSelfTest() -> Bool {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("device-target-fixture-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = WorkspacePreviewRenderer.fixtureStore(accountCount: 2, root: root)
@@ -1787,7 +1789,7 @@ final class UsageStore: ObservableObject {
 
     /// Synthetic event-level check: Escape reaches the panel's own cancel
     /// button in a cancellable phase and reaches nothing while verifying.
-    static func deviceLoginEscapeShortcutSelfTest() -> Bool {
+    @MainActor static func deviceLoginEscapeShortcutSelfTest() -> Bool {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("device-escape-fixture-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -3060,7 +3062,9 @@ final class UsageStore: ObservableObject {
             : WidgetLanguage.storedOrAutomatic().text(
                 "正在验证 \(AccountDisplay.numberedName(profile, allProfiles: self.profiles))…", "Verifying \(AccountDisplay.numberedName(profile, allProfiles: self.profiles))…")
         let preference = statisticsPreference
-        DispatchQueue.global(qos: .utility).async {
+        // Verification owns the switch until the main actor either rejects it
+        // or hands it to the generation-checked launch transaction.
+        DispatchQueue.global(qos: .utility).async { [self] in
             let historyBaselineResult = threadIDToRestore.map {
                 CodexThreadHistoryProbe.capture(threadID: $0)
             }
@@ -3679,7 +3683,7 @@ final class UsageStore: ObservableObject {
                 completion(false)
                 return
             }
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
                 let verified: Bool
                 switch CodexThreadHistoryProbe.capture(threadID: threadID) {
                 case .success(let current): verified = current.matches(baseline)
@@ -4569,7 +4573,7 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    static func feishuConnectionCompletionSelfTest(_ failedSave: Result<Void, FeishuWebhookError>) -> Bool {
+    @MainActor static func feishuConnectionCompletionSelfTest(_ failedSave: Result<Void, FeishuWebhookError>) -> Bool {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("next-feishu-connection-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = WorkspacePreviewRenderer.fixtureStore(accountCount: 1, root: root)
@@ -6880,6 +6884,16 @@ final class UsageStore: ObservableObject {
         syncProfiles()
     }
 
+    /// Register and deliver on the main actor without deferring a notification
+    /// past a possible stop or a subsequent account state change.
+    @MainActor private static func observeOnMain(
+        _ center: NotificationCenter, name: Notification.Name, using action: @escaping @MainActor @Sendable (Notification) -> Void
+    ) -> NSObjectProtocol {
+        center.addObserver(forName: name, object: nil, queue: .main) { notification in
+            MainActor.assumeIsolated { action(notification) }
+        }
+    }
+
     @MainActor
     private func startAfterPendingSwitchRecovery() {
         guard hasStarted else { return }
@@ -6991,10 +7005,8 @@ final class UsageStore: ObservableObject {
             })
         updateCodexForegroundState()
         if codexActivationObserver == nil {
-            codexActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didActivateApplicationNotification,
-                object: nil,
-                queue: .main
+            codexActivationObserver = Self.observeOnMain(
+                NSWorkspace.shared.notificationCenter, name: NSWorkspace.didActivateApplicationNotification
             ) { [weak self] notification in
                 let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 self?.updateCodexForegroundState(frontmostBundleID: application?.bundleIdentifier)
@@ -7019,10 +7031,8 @@ final class UsageStore: ObservableObject {
         configureAuthMonitoring()
         synchronizeMonitorWithCurrentCodex(announce: false)
         if dispatchQuotaRefreshObserver == nil {
-            dispatchQuotaRefreshObserver = DistributedNotificationCenter.default().addObserver(
-                forName: Self.dispatchQuotaRefreshNotification,
-                object: nil,
-                queue: .main
+            dispatchQuotaRefreshObserver = Self.observeOnMain(
+                DistributedNotificationCenter.default(), name: Self.dispatchQuotaRefreshNotification
             ) { [weak self] notification in
                 if let ids = notification.userInfo?["profileIDs"] as? [String], !ids.isEmpty, ids.count <= 100 {
                     self?.refreshLocalProxyQuotas(profileIDs: Set(ids))
@@ -7033,27 +7043,15 @@ final class UsageStore: ObservableObject {
         }
         refreshStaleOfficialProfiles()
         refreshWarmUpProfilesThenSchedule()
-        systemTimeZoneObserver = NotificationCenter.default.addObserver(
-            forName: .NSSystemTimeZoneDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
+        systemTimeZoneObserver = Self.observeOnMain(.default, name: .NSSystemTimeZoneDidChange) { [weak self] _ in
             guard let self, self.statisticsPreference.selection == .system else { return }
             self.scheduleStatisticsRollover()
             self.refresh(queueIfBusy: true)
         }
-        powerStateObserver = NotificationCenter.default.addObserver(
-            forName: Notification.Name.NSProcessInfoPowerStateDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
+        powerStateObserver = Self.observeOnMain(.default, name: .NSProcessInfoPowerStateDidChange) { [weak self] _ in
             self?.updateVisualEnergyMode()
         }
-        thermalStateObserver = NotificationCenter.default.addObserver(
-            forName: ProcessInfo.thermalStateDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
+        thermalStateObserver = Self.observeOnMain(.default, name: ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
             self?.updateVisualEnergyMode()
         }
         updateVisualEnergyMode()
@@ -7062,10 +7060,8 @@ final class UsageStore: ObservableObject {
         scheduleWarmUpMaintenanceTimer()
         scheduleQuotaResetRefresh()
         if wakeObserver == nil {
-            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didWakeNotification,
-                object: nil,
-                queue: .main
+            wakeObserver = Self.observeOnMain(
+                NSWorkspace.shared.notificationCenter, name: NSWorkspace.didWakeNotification
             ) { [weak self] _ in
                 self?.checkResetCreditAuto()
                 if self?.feishuNotificationsEnabled == true { self?.refreshFeishuWebhookConfiguration() }

@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 enum FeishuWebhookError: LocalizedError {
@@ -90,7 +91,7 @@ struct FeishuMaskedAccount: Equatable {
         )
         guard !trimmed.isEmpty,
             trimmed.count <= 64,
-            trimmed.unicodeScalars.allSatisfy { allowed.contains($0) },
+            trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }),
             trimmed.contains("***") || trimmed.contains("•••")
         else {
             throw FeishuWebhookError.invalidMaskedAccount
@@ -279,17 +280,27 @@ final class FeishuKeychainInteraction {
     private let getAllowed: () throws -> Bool
     private let setAllowed: (Bool) throws -> Void
 
-    static let system = FeishuKeychainInteraction(
-        getAllowed: {
-            var allowed: DarwinBoolean = false
-            let status = SecKeychainGetUserInteractionAllowed(&allowed)
-            guard status == errSecSuccess else { throw FeishuWebhookError.credential(status) }
-            return allowed.boolValue
-        },
-        setAllowed: { allowed in
-            let status = SecKeychainSetUserInteractionAllowed(allowed)
-            guard status == errSecSuccess else { throw FeishuWebhookError.credential(status) }
-        })
+    static let system = FeishuKeychainInteraction(getAllowed: currentPolicy, setAllowed: setPolicy)
+
+    // File-based macOS items still need the process policy in addition to
+    // the per-query context. Keep these calls isolated until a store migration.
+    private static func currentPolicy() throws -> Bool {
+        var allowed: DarwinBoolean = false
+        let status = SecKeychainGetUserInteractionAllowed(&allowed)
+        guard status == errSecSuccess else { throw FeishuWebhookError.credential(status) }
+        return allowed.boolValue
+    }
+
+    private static func setPolicy(_ allowed: Bool) throws {
+        let status = SecKeychainSetUserInteractionAllowed(allowed)
+        guard status == errSecSuccess else { throw FeishuWebhookError.credential(status) }
+    }
+
+    static func silence(_ query: inout [String: Any]) {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        query[kSecUseAuthenticationContext as String] = context
+    }
 
     init(getAllowed: @escaping () throws -> Bool, setAllowed: @escaping (Bool) throws -> Void) {
         self.getAllowed = getAllowed
@@ -428,14 +439,14 @@ final class FeishuWebhookService {
             { generation in
                 try self.storeWebhookSynchronously(rawValue, generation: generation)
                 guard self.isCurrentCredential(generation) else { throw FeishuWebhookError.cancelled }
-                let endpoint = try self.loadStoredWebhook()
+                let endpoint = try self.loadStoredWebhook(allowInteraction: true)
                 guard endpoint == (try Self.validatedWebhookURL(from: rawValue)) else { throw FeishuWebhookError.invalidWebhook }
                 return endpoint
             }, completion: completion)
     }
 
     func authorizeStoredWebhook(completion: @escaping (Result<Void, FeishuWebhookError>) -> Void) {
-        performUserKeychainAction({ _ in try self.loadStoredWebhook() }, completion: completion)
+        performUserKeychainAction({ _ in try self.loadStoredWebhook(allowInteraction: true) }, completion: completion)
     }
 
     func removeStoredWebhook(completion: @escaping (Result<Void, FeishuWebhookError>) -> Void) {
@@ -601,7 +612,7 @@ final class FeishuWebhookService {
                     try cached
                     ?? self.keychainInteraction.perform(allowInteraction: false) {
                         guard self.isCurrentCredential(generation) else { throw FeishuWebhookError.cancelled }
-                        return try self.loadStoredWebhook()
+                        return try self.loadStoredWebhook(allowInteraction: false)
                     }
                 guard !read.isFinished else { return }
                 self.credentialLock.lock()
@@ -739,9 +750,10 @@ final class FeishuWebhookService {
 
     static func publicResetForecastPayload(
         _ forecast: PublicResetForecastNotification,
-        language: WidgetLanguage = .storedOrAutomatic()
+        language: WidgetLanguage = .storedOrAutomatic(),
+        now: Date = Date()
     ) throws -> Data {
-        guard forecast.isValid(now: Date()) else { throw FeishuWebhookError.invalidNotification }
+        guard forecast.isValid(now: now) else { throw FeishuWebhookError.invalidNotification }
         var lines: [String] = []
         if let latestBy = forecast.latestBy {
             lines.append(
@@ -972,7 +984,7 @@ final class FeishuWebhookService {
         let token = String(components.percentEncodedPath.dropFirst(webhookPathPrefix.count))
         let tokenCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         guard (16...256).contains(token.count),
-            token.unicodeScalars.allSatisfy { tokenCharacters.contains($0) },
+            token.unicodeScalars.allSatisfy({ tokenCharacters.contains($0) }),
             let endpoint = components.url
         else {
             throw FeishuWebhookError.invalidWebhook
@@ -1086,8 +1098,9 @@ final class FeishuWebhookService {
         return code == 0 ? .success(()) : .failure(.rejected(code))
     }
 
-    private func loadStoredWebhook() throws -> URL {
+    private func loadStoredWebhook(allowInteraction: Bool) throws -> URL {
         var query = Self.keychainQuery
+        if !allowInteraction { FeishuKeychainInteraction.silence(&query) }
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -1500,7 +1513,7 @@ private final class FeishuWebhookTestProtocol: URLProtocol {
 }
 
 enum FeishuWebhookServiceSelfTest {
-    static func run() -> Bool {
+    @MainActor static func run() -> Bool {
         var failures: [String] = []
         if !PublicResetAnnouncementSelfTest.run() { failures.append("public reset announcement policy failed") }
         if !CodexQuotaEventTrackerSelfTest.run() { failures.append("quota event policy failed") }
@@ -1916,7 +1929,9 @@ enum FeishuWebhookServiceSelfTest {
         var readCount = 0
         var readOnMain = false
         let service = FeishuWebhookService(
-            keychainReadTimeout: 0.15, maximumPendingReads: 2,
+            // Leave scheduling headroom for the recovery probe under parallel
+            // builds. The first read stays blocked until both probes finish.
+            keychainReadTimeout: 0.5, maximumPendingReads: 2,
             sessionConfiguration: configuration,
             keychainInteraction: FeishuKeychainInteraction(getAllowed: { true }, setAllowed: { _ in }),
             copyMatching: { _, result in
@@ -1984,11 +1999,11 @@ enum FeishuWebhookServiceSelfTest {
 
         let successService = FeishuWebhookService(
             sessionConfiguration: configuration,
-            keychainInteraction: FeishuKeychainInteraction(getAllowed: { true }, setAllowed: { _ in })
-        ) { _, result in
-            result?.pointee = Data(endpoint.utf8) as CFData
-            return errSecSuccess
-        }
+            keychainInteraction: FeishuKeychainInteraction(getAllowed: { true }, setAllowed: { _ in }),
+            copyMatching: { _, result in
+                result?.pointee = Data(endpoint.utf8) as CFData
+                return errSecSuccess
+            })
         var successfulSend: Result<Void, FeishuWebhookError>?
         successService.send(notification) { result in
             DispatchQueue.main.async { successfulSend = result }
@@ -2005,7 +2020,7 @@ enum FeishuWebhookServiceSelfTest {
         return failures
     }
 
-    private static func credentialAuthorizationTests(notification: FeishuSwitchNotification, endpoint: String) -> [String] {
+    @MainActor private static func credentialAuthorizationTests(notification: FeishuSwitchNotification, endpoint: String) -> [String] {
         var failures: [String] = []
         func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
             if !condition() { failures.append(message) }
@@ -2028,24 +2043,30 @@ enum FeishuWebhookServiceSelfTest {
             })
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FeishuWebhookTestProtocol.self]
-        let service = FeishuWebhookService(sessionConfiguration: configuration, keychainInteraction: interaction) { query, result in
-            readOnMain = readOnMain || Thread.isMainThread
-            guard (query as NSDictionary)[kSecReturnData as String] as? Bool == true else { return errSecParam }
-            // Model Allow Once: each Security read needs its own interaction.
-            guard allowed else { return errSecInteractionNotAllowed }
-            prompts += 1
-            result?.pointee = Data(endpoint.utf8) as CFData
-            return errSecSuccess
-        }
+        let service = FeishuWebhookService(
+            sessionConfiguration: configuration, keychainInteraction: interaction,
+            copyMatching: { query, result in
+                readOnMain = readOnMain || Thread.isMainThread
+                guard (query as NSDictionary)[kSecReturnData as String] as? Bool == true else { return errSecParam }
+                let context = (query as NSDictionary)[kSecUseAuthenticationContext as String] as? LAContext
+                guard allowed ? context == nil : context?.interactionNotAllowed == true else { return errSecParam }
+                // Model Allow Once: each Security read needs its own interaction.
+                guard allowed else { return errSecInteractionNotAllowed }
+                prompts += 1
+                result?.pointee = Data(endpoint.utf8) as CFData
+                return errSecSuccess
+            })
         // A successful silent startup read must be reused in memory. A later
         // locked/busy Keychain must not turn a ready channel into a password flow.
         var silentReads = 0
-        let silent = FeishuWebhookService(sessionConfiguration: configuration, keychainInteraction: interaction) { _, result in
-            silentReads += 1
-            guard silentReads == 1 else { return errSecInteractionNotAllowed }
-            result?.pointee = Data(endpoint.utf8) as CFData
-            return errSecSuccess
-        }
+        let silent = FeishuWebhookService(
+            sessionConfiguration: configuration, keychainInteraction: interaction,
+            copyMatching: { _, result in
+                silentReads += 1
+                guard silentReads == 1 else { return errSecInteractionNotAllowed }
+                result?.pointee = Data(endpoint.utf8) as CFData
+                return errSecSuccess
+            })
         var silentProbe: Result<Bool, FeishuWebhookError>?
         silent.hasStoredWebhook { silentProbe = $0 }
         waitUntil { silentProbe != nil }
@@ -2098,7 +2119,9 @@ enum FeishuWebhookServiceSelfTest {
         if case .failure(.keychainAuthorizationRequired)? = disabledSend {} else { failures.append("cleared connection reused its authorized endpoint") }
         expect(FeishuWebhookTestProtocol.requestCount == requestsBefore + 1, "cleared connection reached transport")
 
-        let cancelled = FeishuWebhookService(sessionConfiguration: configuration, keychainInteraction: interaction) { _, _ in errSecUserCanceled }
+        let cancelled = FeishuWebhookService(
+            sessionConfiguration: configuration, keychainInteraction: interaction,
+            copyMatching: { _, _ in errSecUserCanceled })
         var cancellation: Result<Void, FeishuWebhookError>?
         cancelled.authorizeStoredWebhook { cancellation = $0 }
         waitUntil { cancellation != nil }

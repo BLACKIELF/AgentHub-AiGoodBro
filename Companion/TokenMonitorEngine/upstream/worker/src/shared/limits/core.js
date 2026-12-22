@@ -485,6 +485,27 @@ function codexWindowRank(window) {
   return group * WINDOW_ORDER.length + WINDOW_ORDER.indexOf(kind);
 }
 
+const ANTIGRAVITY_QUOTA_GROUPS = ['gemini', 'gemini 4 argon', 'claude/gpt'];
+
+function antigravityQuotaGroupRank(name) {
+  const rank = ANTIGRAVITY_QUOTA_GROUPS.indexOf(name.toLowerCase());
+  return rank < 0 ? ANTIGRAVITY_QUOTA_GROUPS.length : rank;
+}
+
+function antigravityWindowRank(window) {
+  const label = window.label.toLowerCase();
+  const name = /^(.+) (?:5-hour|weekly)$/.exec(label)?.[1];
+  if (!name) {
+    // Older model pools have no period suffix. Preserve their existing order.
+    const group = label.includes('gemini') ? 0 : label.includes('claude') || label.includes('gpt') ? 1 : 2;
+    return group * WINDOW_ORDER.length + WINDOW_ORDER.indexOf(window.kind);
+  }
+  const group = antigravityQuotaGroupRank(name);
+  // Unknown groups already arrive in adjacent period pairs from the probe.
+  return group * WINDOW_ORDER.length
+    + (group === ANTIGRAVITY_QUOTA_GROUPS.length ? 0 : WINDOW_ORDER.indexOf(window.kind));
+}
+
 function normalizeLimitProvider(input) {
   if (!input || typeof input !== 'object') return null;
   const provider = normalizeProviderId(input.provider);
@@ -499,14 +520,7 @@ function normalizeLimitProvider(input) {
     ? input.windows.map(normalizeLimitWindow).filter(Boolean)
     : [];
   if (provider === 'antigravity') {
-    const groupRank = (window) => {
-      const label = String(window.label || '').toLowerCase();
-      if (label.includes('gemini')) return 0;
-      if (label.includes('claude') || label.includes('gpt')) return 1;
-      return 2;
-    };
-    windows.sort((a, b) => groupRank(a) - groupRank(b)
-      || WINDOW_ORDER.indexOf(a.kind) - WINDOW_ORDER.indexOf(b.kind));
+    windows.sort((a, b) => antigravityWindowRank(a) - antigravityWindowRank(b));
   } else if (provider === 'cursor') {
     // Cursor's official dashboard presents its two monthly model pools first,
     // followed by the optional Grok Bot allowance and on-demand spend. Generic
@@ -1079,6 +1093,7 @@ function syncLimits(limits) {
 module.exports = {
   DEFAULT_LIMITS_REFRESH_MS,
   aggregateLimits,
+  antigravityQuotaGroupRank,
   mergeCodexTransientWindows,
   normalizeLimitProvider,
   normalizeLimitsSummary,

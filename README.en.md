@@ -1,4 +1,4 @@
-# AiGoodBro · AgentHub (3.0.0)
+# AiGoodBro · AgentHub (4.0.0)
 
 **See quotas, usage, reset messages and local work in one place; when needed, route work through your own Codex account pool.**
 
@@ -6,11 +6,16 @@ AiGoodBro is a macOS AI workspace for personal use. It brings together Codex acc
 
 [中文](README.md) | **English**
 
-**Current release version: 3.0.0 (161) · 1028v1.** Fixes home statistics and usage-duration display, moves proxy stopping and cleanup to bounded background work, and supports force quit after explicit confirmation. Existing accounts, rules and appearance are preserved, together with reviewed usage-parser, credential-recovery and upstream fixes. The in-app update introduction is included. [Release and downloads](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/tag/v3.0.0) · [Changes and validation boundaries](docs/release-notes-v3.0.0.md).
+**AiGoodBro 4.0.0 (180) · 1222v1 · macOS 13+ · Local release candidate**　[Release notes and checksums](docs/release-notes-v4.0.0.md) · [Upstream review](docs/upstream-adoption-review-v4.md)
+
+- **Meeting handoffs.** Home and the local CLI workspace show the latest meeting and a timestamped recording snapshot. Open AiGoodMeeting 4.0.0 or start recording there. Share a meeting to AiGoodBro, review the suggested task, notes and transcript, then choose **Copy for local CLI**. You control pasting and submitting. Existing packets remain readable without the meeting app.
+- **Edge dock.** Hover over or click an Antigravity account to see Gemini and Claude + GPT rings, model balances and reset times. Gemini takes priority. Missing or expired readings stay distinct from measured zero.
+- **Reliability.** Improved model grouping and retry timing keep late responses from shortening active rate limits. Existing account isolation, routing preferences and the restriction on embedded OAuth remain in place.
+- **Older proxy chats.** If Codex locks an old chat to its original provider, fork the chat to continue. The original stays intact and you can resume the new branch after disabling the proxy.
 
 **Windows 3.0.0 is released independently.** It provides a local dashboard, linked directories, quota reading and isolated terminal workflows, built and tested on Windows. It does not claim full macOS feature parity. [Windows features and installation](windows/README.md).
 
-Downloads: [DMG (Apple Silicon)](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/AiGoodBro-3.0.0-mac-arm64.dmg) · [macOS ZIP](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/AiGoodBro-3.0.0-161-1028v1-mac-arm64.zip) · [Windows MSI](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/CodexAccountManagerNext-3.0.0-windows-x86_64.msi) · [Windows EXE](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v3.0.0/CodexAccountManagerNext-3.0.0-windows-x86_64-setup.exe)
+The Apple Silicon package is `AiGoodBro-4.0.0-mac-arm64.dmg` with a matching `.sha256` file. This build is local only. See [GitHub Releases](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases) for published versions.
 
 **Promotional videos and interface showcase · 1012v1:** [Chinese original, 48 seconds (MP4)](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v2.5.0/AiGoodBro-demo-1011v4.mp4) · [English original, 48 seconds (MP4)](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v2.5.0/AiGoodBro-English-1011v1.mp4) · [English showcase and editable source](docs/showcase/1012v1/README.md) · [Complete English package (ZIP, with the English video)](https://github.com/BLACKIELF/AgentHub-AiGoodBro/releases/download/v2.5.0/AiGoodBro-Showcase-1012v2.zip)
 
@@ -209,16 +214,18 @@ Recommendations retain optional REA and JEV installation entries. A detectable n
 
 ## 16 · Downloads, upgrades and builds
 
-The macOS package supports **macOS 13+ on Apple Silicon ARM64**, retaining the stable local signing identity without Apple notarization. Windows x86_64 has separate MSI / NSIS installers; see [Windows scope](windows/README.md). Existing Releases and assets are retained. Clients on 9.6.x still need a manual download. Finish work, stop the proxy, quit normally and back up the old app and local data before upgrading. Confirm **3.0.0 (161) / 1028v1** after replacing the macOS app.
-
-Build, package-content, signature and checksum checks are specific to these artifacts; see the [3.0.0 release record](docs/release-notes-v3.0.0.md) and [GitHub Actions](https://github.com/BLACKIELF/AgentHub-AiGoodBro/actions). This publication does not replace the running installation. The historical proxy disconnect cause, long-running real-provider calls, all sign-in flows and notification delivery still require device acceptance; earlier release results do not certify this package.
-
-Build from this release tag:
+This local, ad-hoc signed candidate targets **Apple Silicon Macs running macOS 13 or later**. It has no Apple notarization. Verify both files in the same directory. Before upgrading, back up local data, finish active tasks, stop the proxy and quit the previous version.
 
 ```sh
-git clone --branch v3.0.0 https://github.com/BLACKIELF/AgentHub-AiGoodBro.git AiGoodBro-3.0.0
-cd AiGoodBro-3.0.0
-make build
+shasum -a 256 -c AiGoodBro-4.0.0-mac-arm64.dmg.sha256
+```
+
+Build from the root of this checkout. Point the two environment variables below to the verified official arm64 disk image and the runtime on its read-only mount.
+
+```sh
+make release-package RELEASE_ARCHITECTURES=arm64 \
+  TOKEN_MONITOR_DESKTOP_DMG="$TOKEN_MONITOR_DESKTOP_DMG" \
+  TOKEN_MONITOR_DESKTOP_RUNTIME="$TOKEN_MONITOR_DESKTOP_RUNTIME"
 ```
 
 macOS builds require Go 1.26+ and the SHA256-verified Token Monitor 0.68.0 macOS runtime. Selected fixes are backported onto that interface baseline; no Intel Mac package is offered. Windows uses its own Rust / Tauri / Node workflow; see the [Windows build instructions](windows/README.md).
@@ -233,16 +240,16 @@ The table lists code and resources actually reused, adapted or consulted as stat
 |---|---|
 | [Tencent/openclaw-weixin 2.4.9](https://github.com/Tencent/openclaw-weixin/tree/24de5c9eb0dd5e595d7e2d090ed8a3f82870d42c) | Native iLink protocol and QR-pairing adaptation; MIT notice retained, without installing OpenClaw. |
 | [codexU](https://github.com/shanggqm/codexU) | Host adaptation and second development from the historical fixed source; AiGoodBro maintains the SwiftUI, quota, palette and Windows foundations. |
-| [Token Monitor v0.68.0](https://github.com/Javis603/token-monitor/tree/5d2db368d8313415763860d594de00e46a663418) | Host adaptation of the pinned 0.68.0 interface and official macOS runtime; this release selectively backports 0.70 / 0.71 fixes, retaining the engine, dashboard, charts and settings. |
+| [Token Monitor v0.68.0](https://github.com/Javis603/token-monitor/tree/5d2db368d8313415763860d594de00e46a663418) | The existing desktop runtime includes targeted Gemini grouping, label and quota-window fixes. |
 | [TokScale 4.18.0 fork](https://github.com/Javis603/tokscale/tree/fa5f0c13324838d1a988fda317597f9b90da7ad0) · [original](https://github.com/junhoyeo/tokscale) | 4.18.0 baseline with a pinned scanner revision for collection and pricing; its license remains bundled. |
-| [CLIProxyAPI v8.0.38](https://github.com/router-for-me/CLIProxyAPI/tree/v8.0.38) | Host adaptation of the pinned Go scheduler, Codex executor and Responses handler, preserving identity, quota, credit-floor and no-replay checks. |
+| [CLIProxyAPI v8.0.38](https://github.com/router-for-me/CLIProxyAPI/tree/v8.0.38) · [v8.0.58](https://github.com/router-for-me/CLIProxyAPI/tree/v8.0.58) | AntigravityProxy and LocalProxy keep their respective SDK pins. AntigravityProxy supports both retry field formats and retains its Claude truncation patches. |
 | [Codex-Manager](https://github.com/qxcnm/Codex-Manager) | Protocol adaptation and static research reference; warm-up and SSE completion rules are independently implemented. |
 | [Hazmat wrapper script](https://github.com/dredozubov/hazmat/blob/c112d222bb53e888dd17a8927927286792f7c20e/scripts/check-codex-desktop-attach-smoke.sh) | Static reference for the `CODEX_CLI_PATH` stdio wrapper entry point; no Hazmat sandbox or service is integrated. |
 | [BlackHole1/aswap v1.1.0](https://github.com/BlackHole1/aswap/releases/tag/v1.1.0) | Static protocol and design reference for a Claude multi-account CLI / Chrome profile tool; not copied or bundled. |
 
 AiGoodBro is released under the [MIT License](LICENSE). Third-party notices are in [`Resources/THIRD_PARTY_NOTICES.txt`](Resources/THIRD_PARTY_NOTICES.txt), [`Companion/LocalProxy/LICENSE.CLIProxyAPI`](Companion/LocalProxy/LICENSE.CLIProxyAPI), [`Companion/LocalProxy/LICENSE.Hazmat`](Companion/LocalProxy/LICENSE.Hazmat) and [`Companion/LocalProxy/THIRD-PARTY-NOTICES.txt`](Companion/LocalProxy/THIRD-PARTY-NOTICES.txt).
 
-Documentation: [detailed guide](docs/usage-guide.md) · [native CLI quota coverage](docs/local-cli-accounts.md) · [proxy implementation and validation](docs/local-proxy-0928v1.md) · [3.0.0 release record](docs/release-notes-v3.0.0.md) · [2.5.2 release record](docs/release-notes-v2.5.2.md) · [2.5.1 release record](docs/release-notes-v2.5.1.md) · [2.5.0 release record](docs/release-notes-v2.5.0.md) · [image sources and checksums](docs/public-ui-1012v1-promo.md) · [issues](https://github.com/BLACKIELF/AgentHub-AiGoodBro/issues) · [security](SECURITY.md)
+Documentation: [detailed guide](docs/usage-guide.md) · [native CLI quota coverage](docs/local-cli-accounts.md) · [proxy implementation and validation](docs/local-proxy-0928v1.md) · [4.0.0 release record](docs/release-notes-v4.0.0.md) · [2.5.2 release record](docs/release-notes-v2.5.2.md) · [2.5.1 release record](docs/release-notes-v2.5.1.md) · [2.5.0 release record](docs/release-notes-v2.5.0.md) · [image sources and checksums](docs/public-ui-1012v1-promo.md) · [issues](https://github.com/BLACKIELF/AgentHub-AiGoodBro/issues) · [security](SECURITY.md)
 
 <a id="actual-screenshots"></a>
 

@@ -97,6 +97,10 @@ A generic `403 PERMISSION_DENIED` may mean that one quota endpoint is unavailabl
 
 ### Quota mapping
 
+In AiGoodBro the embedded OAuth flow stays disabled. Local RPC responses are limited to 8 MiB. Malformed or interrupted replies are unavailable, and parse errors exclude response contents.
+
+Keep Gemini 4 Argon and other specifically named groups separate from generic Gemini when the service reports them. Preserve each group's five-hour and weekly periods. A disabled or missing reading remains unknown, even when the service supplies a reset time.
+
 Grouped quota responses map into the normalized limits windows used by every provider. Preserve the distinction between:
 
 - Gemini windows;

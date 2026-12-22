@@ -86,7 +86,7 @@ final class CodexResetCreditController: ObservableObject {
         generation = operation
         let remark = Self.safeRemark(for: profile)
         let context = RuntimeLoadContext.live(codexHomeDirectory: profile.codexHomeURL)
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = CodexUsageReader().readResetCreditReview(
                 context: context,
                 profile: profile,
@@ -179,7 +179,8 @@ final class CodexResetCreditController: ObservableObject {
         let operation = UUID()
         generation = operation
         let context = RuntimeLoadContext.live(codexHomeDirectory: profile.codexHomeURL)
-        Task { [pendingStore] in
+        // Keep the owner through reconciliation, including an uncertain result.
+        Task { [self, pendingStore] in
             guard self.generation == operation else {
                 if !reusesPendingAttempt { try? pendingStore.clear(expected: pending) }
                 self.invalidate(with: .selectionChanged)

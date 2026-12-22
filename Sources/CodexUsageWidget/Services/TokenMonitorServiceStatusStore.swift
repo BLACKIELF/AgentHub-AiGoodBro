@@ -112,7 +112,7 @@ final class TokenMonitorServiceStatusStore: ObservableObject {
     private let previewOnly: Bool
     private var cacheExpiresAt: Date?
 
-    nonisolated init(
+    init(
         transport: TokenMonitorHTTPTransport = TokenMonitorURLSessionTransport(),
         previewOnly: Bool = false,
         previewEntries: [TokenMonitorServiceStatusProvider: TokenMonitorServiceStatusEntry] = [:]

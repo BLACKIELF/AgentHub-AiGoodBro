@@ -119,11 +119,12 @@ class ProviderPatchPackagingTests(unittest.TestCase):
         with mock.patch.object(packager.builder, 'architecture'), mock.patch.object(packager.builder.subprocess, 'run'):
             packager.verify_provider(self.root, 'arm64')
 
-    def test_provider_hook_loads_only_reviewed_claude_patches(self):
-        self.assertEqual(len(self.patches['patches']), 3)
+    def test_provider_hook_loads_only_reviewed_claude_and_retry_patches(self):
+        self.assertEqual(len(self.patches['patches']), 4)
         self.assertEqual({p['upstreamCommit'] for p in self.patches['patches']}, {
             'c2dfec28d57221be9e042d33e2e1e0da58b16542',
             'd495e24cbc3965a28afd1ebdd4160eb2b7febb0e',
+            '251c401d951a18cd7d91f216ca08301cacb63126',
         })
         self.assertEqual(self.patches['upstreamVersion'], 'v8.0.38')
         self.assertEqual(self.patches['license'], 'MIT')

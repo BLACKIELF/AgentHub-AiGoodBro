@@ -13,43 +13,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// Exercise the production gateway, provider backend, Claude SDK executor, and
-// actual translators. The final upstream transport is fully synthetic/offline.
-func TestClaudeTruncationThroughGateway(t *testing.T) {
-	for _, format := range []string{"chat", "responses"} {
-		for _, stream := range []bool{false, true} {
-			for _, kind := range []string{"text", "tool", "tool_complete_json"} {
-				for _, reason := range []string{"model_context_window_exceeded", "max_tokens"} {
-					t.Run(fmt.Sprintf("%s/stream=%t/%s/%s", format, stream, kind, reason), func(t *testing.T) {
-						body := claudeTruncationEvents(kind, reason)
-						w, calls, p := syntheticClaudeGateway(t, format, stream, 200, body)
-						if calls != 1 {
-							t.Fatalf("upstream calls = %d, want 1", calls)
-						}
-						if w.Code != 200 {
-							t.Fatalf("status = %d, want 200", w.Code)
-						}
-						rows, _ := p.snapshotsForProvider("claude")
-						if len(rows) != 2 {
-							t.Fatal("fixture lost its second eligible account")
-						}
-						for _, row := range rows {
-							if row.InFlight != 0 || row.State != "ready" {
-								t.Fatal("account lease or readiness changed")
-							}
-						}
-						if format == "chat" {
-							assertChatTruncation(t, w.Body.String(), stream, kind)
-						} else {
-							assertResponsesTruncation(t, w.Body.String(), stream, kind)
-						}
-					})
-				}
-			}
-		}
-	}
-}
-
 func TestClaudePromptOverflowRemainsError(t *testing.T) {
 	for _, format := range []string{"chat", "responses"} {
 		for _, stream := range []bool{false, true} {

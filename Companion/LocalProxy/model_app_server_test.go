@@ -180,13 +180,28 @@ func TestRealAppServerRoutesSavedAndNewModels(t *testing.T) {
 				}
 			}
 			sequence := 0
-			rpc := func(method string, params map[string]any) map[string]any {
+			var rpc func(string, map[string]any) map[string]any
+			rpc = func(method string, params map[string]any) map[string]any {
 				t.Helper()
 				sequence++
 				if err := json.NewEncoder(stdin).Encode(map[string]any{"id": sequence, "method": method, "params": params}); err != nil {
 					t.Fatal(err)
 				}
 				reply := until(func(msg map[string]any) bool { return msg["id"] == float64(sequence) })
+				if problem, ok := reply["error"].(map[string]any); ok && method == "thread/resume" && run == 1 {
+					data, _ := problem["data"].(map[string]any)
+					hint, _ := problem["message"].(string)
+					if problem["code"] == float64(-32600) && data["type"] == "modelProviderNotConfigured" &&
+						data["modelProvider"] == "aigoodbro_local" && strings.Contains(hint, "Fork the original thread") {
+						// Simulate the user's separate fork request, never a transparent retry.
+						fork := rpc("thread/fork", params)
+						if fork["thread"].(map[string]any)["id"] == threadID {
+							t.Fatal("explicit fork did not create a distinct thread")
+						}
+						t.Log("locked legacy provider required an explicit fork")
+						return fork
+					}
+				}
 				if reply["error"] != nil {
 					t.Fatalf("isolated %s returned an RPC error", method)
 				}

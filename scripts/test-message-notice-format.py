@@ -34,7 +34,7 @@ reproduceResetCountdown { value, message in
         print("FAIL reset countdown: " + message)
     }
 }
-print("Reset countdown presentation and production schedule: \(countdownChecks) assertions, \(countdownFailures) failures")
+print("Reset countdown presentation and production schedule: \\(countdownChecks) assertions, \\(countdownFailures) failures")
 exit(MessageNoticeFormatSelfTest.run() && countdownFailures == 0 ? 0 : 1)
 """)
     result = subprocess.run(["xcrun", "swift", "-module-cache-path", str(directory / "modules"), str(source)], capture_output=True, text=True)

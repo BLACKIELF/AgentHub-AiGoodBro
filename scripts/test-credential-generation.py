@@ -32,7 +32,7 @@ def fixture(baseline):
     ]) + "\n}"
     helper = "" if baseline else (ROOT / SERVICES / "CodexCredentialTransaction.swift").read_text()
     rollback = extract(actions, "private static func restoreAuth(_ data: Data?").replace("private static", "static") if baseline else "" 
-    return STUBS + reader + "\n" + recovery + "\n" + extract(actions, "enum CodexCredentialAccessGate") + "\n" + helper + "\nclass Store {\n" + STORE + methods + "\n" + rollback + "\n}\n" + TESTS + (BASELINE if baseline else CANDIDATE) + '\nprint("failures: \(failures)"); exit(failures == 0 ? 0 : 1)\n'
+    return STUBS + reader + "\n" + recovery + "\n" + extract(actions, "enum CodexCredentialAccessGate") + "\n" + helper + "\nclass Store {\n" + STORE + methods + "\n" + rollback + "\n}\n" + TESTS + (BASELINE if baseline else CANDIDATE) + '\nprint("failures: \\(failures)"); exit(failures == 0 ? 0 : 1)\n'
 
 
 STUBS = r'''
@@ -207,7 +207,7 @@ check("rollback final expectation recheck") {
     try CodexCredentialTransaction.restoreOwned(previous: old, written: newer, at: targetURL, fileManager: fm, beforeRestore: { try later.write(to: targetURL, options: .atomic) })
     return try Data(contentsOf: targetURL) == later
 }
-final class FailingRemoval: FileManager, @unchecked Sendable {
+final class FailingRemoval: FileManager {
     override func removeItem(at URL: URL) throws { throw CocoaError(.fileWriteNoPermission) }
 }
 check("rollback failure remains visible") {

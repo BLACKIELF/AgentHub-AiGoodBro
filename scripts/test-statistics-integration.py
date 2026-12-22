@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile current production projections, with synthetic metadata only."""
 from pathlib import Path
+import platform
 import subprocess
 import tempfile
 
@@ -25,7 +26,7 @@ def main():
             inputs = [str(code)]
             if name == 'sources':
                 inputs += [str(SOURCE / 'Domain/TokenMonitorEngineModels.swift'), str(SOURCE / 'Services/TokenMonitorEngine.swift'), str(SOURCE / 'Services/StatisticsSources.swift')]
-            subprocess.run(['/usr/bin/swiftc', '-swift-version', '5', '-module-cache-path', str(temporary / 'modules'), *inputs, '-o', str(target)], check=True)
+            subprocess.run(['/usr/bin/swiftc', "-target", f"{platform.machine()}-apple-macos13.0", '-swift-version', '5', '-module-cache-path', str(temporary / 'modules'), *inputs, '-o', str(target)], check=True)
             subprocess.run([str(target), str(ROOT / 'Companion/TokenMonitorEngine/client-catalog.json')], check=True, timeout=20)
 
 

@@ -6,10 +6,13 @@ const { spawn } = require('node:child_process');
 const https = require('node:https');
 const http = require('node:http');
 const { appVersion } = require('../../appVersion');
+const { hashKey } = require('../../hashKey');
+const { antigravityQuotaGroupRank } = require('../../limits/core');
 const { errorWithStatus } = require('../../limits/providerHelpers');
 
 const DEFAULT_PROBE_TIMEOUT_MS = 8000;
 const DEFAULT_RPC_TIMEOUT_MS = 12000;
+const MAX_RPC_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 function probeTimeoutError() {
   return errorWithStatus('unavailable', 'Antigravity probe timed out');
@@ -380,12 +383,23 @@ function callLs({
       ...(scheme === 'https' ? { rejectUnauthorized: false } : {})
     }, (res) => {
       const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
+      let bytes = 0;
+      res.on('error', () => reject(errorWithStatus('unavailable', 'Incomplete Antigravity RPC response')));
+      res.on('data', (chunk) => {
+        bytes += chunk.length;
+        if (bytes > MAX_RPC_RESPONSE_BYTES) {
+          reject(errorWithStatus('unavailable', 'Antigravity RPC response too large'));
+          res.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
       res.on('end', () => {
+        if (bytes > MAX_RPC_RESPONSE_BYTES) return;
         const text = Buffer.concat(chunks).toString('utf8');
         if (res.statusCode === 200) {
           try { resolve(JSON.parse(text)); }
-          catch (err) { reject(errorWithStatus('unavailable', `parse error: ${err.message}`)); }
+          catch { reject(errorWithStatus('unavailable', 'Invalid Antigravity RPC response')); }
           return;
         }
         let status = statusFromHttpCode(res.statusCode);
@@ -431,6 +445,7 @@ const CC_MODEL_BLACKLIST = new Set([
 
 function poolForModel(label, modelId) {
   const lc = `${label || ''} ${modelId || ''}`.toLowerCase();
+  if (lc.includes('argon')) return 'Gemini 4 Argon';
   if (lc.includes('gemini') && lc.includes('pro')) return 'Gemini Pro';
   if (lc.includes('gemini') && lc.includes('flash')) return 'Gemini Flash';
   return 'Claude';
@@ -456,11 +471,19 @@ function quotaRemainingFraction(bucket) {
 }
 
 function quotaGroupName(displayName) {
-  const name = String(displayName || '').trim();
+  const name = typeof displayName === 'string' ? displayName.trim().replace(/\s+/g, ' ') : '';
   const lower = name.toLowerCase();
-  if (lower.includes('gemini')) return 'Gemini';
-  if (lower.includes('claude') || lower.includes('gpt')) return 'Claude/GPT';
-  return name || 'Quota';
+  if (/^gemini(?:\s+models)?$/.test(lower)) return 'Gemini';
+  if (/^claude\s*(?:and|[&+/])\s*gpt(?:\s+models)?$/.test(lower)) return 'Claude/GPT';
+  if (lower === 'gemini 4 argon') return 'Gemini 4 Argon';
+  if (!name) return 'Quota';
+  // Keep the period within the Hub's 32-character label limit. A stable
+  // suffix prevents two long model names from collapsing into one pool.
+  const maxLength = 32 - ' 5-hour'.length;
+  const clean = name.replace(/[^a-z0-9 +._/-]/gi, '').replace(/ +/g, ' ').trim();
+  if (clean === name && clean.length <= maxLength) return clean;
+  const suffix = `-${hashKey('antigravity-quota-group', lower).slice(-8)}`;
+  return `${(clean || 'Quota').slice(0, maxLength - suffix.length).trimEnd()}${suffix}`;
 }
 
 function quotaBucketKind(bucket) {
@@ -482,27 +505,31 @@ function quotaBucketKind(bucket) {
 function quotaSummaryWindows(payload) {
   const summary = payload?.response || payload?.summary || payload;
   const groups = Array.isArray(summary?.groups) ? summary.groups : [];
+  const namedGroups = groups
+    .map((group) => ({ name: quotaGroupName(group?.displayName), buckets: group?.buckets }))
+    .sort((a, b) => antigravityQuotaGroupRank(a.name) - antigravityQuotaGroupRank(b.name));
   const windows = [];
-  for (const group of groups) {
-    const groupName = quotaGroupName(group?.displayName);
-    for (const bucket of Array.isArray(group?.buckets) ? group.buckets : []) {
+  for (const { name, buckets } of namedGroups) {
+    const session = [];
+    const weekly = [];
+    for (const bucket of Array.isArray(buckets) ? buckets : []) {
       const kind = quotaBucketKind(bucket);
       if (!kind) continue;
       const remainingFraction = quotaRemainingFraction(bucket);
       const disabled = bucket?.disabled === true;
-      windows.push({
+      (kind === 'session' ? session : weekly).push({
         kind,
-        name: `${groupName} ${kind === 'session' ? '5-hour' : 'weekly'}`,
+        name: `${name} ${kind === 'session' ? '5-hour' : 'weekly'}`,
         remainingFraction: disabled ? null : remainingFraction,
         resetTime: parseResetTime(bucket?.resetTime),
         resetDescription: typeof bucket?.description === 'string' ? bucket.description : '',
         showMeter: !disabled && remainingFraction !== null
       });
     }
+    for (const window of session) windows.push(window);
+    for (const window of weekly) windows.push(window);
   }
-  const groupRank = (name) => name.startsWith('Gemini ') ? 0 : name.startsWith('Claude/GPT ') ? 1 : 2;
-  const kindRank = (kind) => kind === 'session' ? 0 : 1;
-  return windows.sort((a, b) => groupRank(a.name) - groupRank(b.name) || kindRank(a.kind) - kindRank(b.kind));
+  return windows;
 }
 
 function modelsFromConfigs(configs) {
@@ -511,7 +538,7 @@ function modelsFromConfigs(configs) {
       const modelId = cfg?.modelOrAlias?.model;
       if (!modelId || CC_MODEL_BLACKLIST.has(modelId)) return null;
       const quota = cfg?.quotaInfo;
-      if (!quota || typeof quota.remainingFraction !== 'number') return null;
+      if (!Number.isFinite(quota?.remainingFraction)) return null;
       const label = (typeof cfg?.label === 'string' && cfg.label.trim()) || modelId;
       return {
         label,
@@ -528,14 +555,15 @@ function collapsePools(models) {
   for (const m of models) {
     const name = poolForModel(m.label, m.modelId);
     const existing = pools.get(name);
-    if (!existing || m.remainingFraction < existing.remainingFraction) {
+    if (!existing || (Number.isFinite(m.remainingFraction)
+      && (!Number.isFinite(existing.remainingFraction) || m.remainingFraction < existing.remainingFraction))) {
       pools.set(name, { name, remainingFraction: m.remainingFraction, resetTime: m.resetTime });
     } else if (m.remainingFraction === existing.remainingFraction && m.resetTime && existing.resetTime && m.resetTime < existing.resetTime) {
       // tie-break: earlier reset wins
       pools.set(name, { name, remainingFraction: m.remainingFraction, resetTime: m.resetTime });
     }
   }
-  const order = ['Gemini Pro', 'Gemini Flash', 'Claude'];
+  const order = ['Gemini Pro', 'Gemini Flash', 'Claude', 'Gemini 4 Argon'];
   return order.flatMap((name) => (pools.has(name) ? [pools.get(name)] : []));
 }
 

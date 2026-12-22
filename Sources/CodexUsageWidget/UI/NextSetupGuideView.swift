@@ -699,7 +699,7 @@ struct NextSetupGuideView: View {
                 .accessibilityHidden(true)
             Text(title).font(.subheadline)
             Spacer(minLength: 12)
-            Toggle(title, isOn: Binding(get: { value }, set: action))
+            Toggle(title, isOn: Binding(get: { value }, set: { action($0) }))
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)

@@ -24,7 +24,7 @@ struct CodexProfile {
 }
 struct Account { let accountID: String; var quotaReadSucceeded: Bool? = true; var fetchedAt: Date = Date().addingTimeInterval(-30) }
 struct Snapshot { let home: URL; let managedID: String?; var engineLimits: Int? = nil }
-final class TokenMonitorCancellation { var isCancelled = false }
+final class TokenMonitorCancellation: Sendable { let isCancelled = false }
 enum WidgetLanguage { static func storedOrAutomatic() -> Self { .fixture }; case fixture; func text(_ a: String, _ b: String) -> String { b } }
 struct RuntimeLoadContext {
     let home: URL
@@ -116,7 +116,11 @@ tests = r'''
         usage.profileStore.recorded = []
         ReaderFixture.held = true
         usage.refreshLocalProxyQuotas(profileIDs:["enrolled"])
-        let entered = await Task.detached { ReaderFixture.entered.wait(timeout:.now()+2) == .success }.value
+        let entered = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: ReaderFixture.entered.wait(timeout:.now()+2) == .success)
+            }
+        }
         precondition(entered)
         usage.profileStore.homes["enrolled"] = enrolled
         ReaderFixture.release.signal()

@@ -2833,6 +2833,17 @@ enum CodexProfileStoreSelfTest {
                 print("Codex profile store self-test failed: seven-day reset reminder boundary")
                 return false
             }
+            guard try testExecutionPreferences(first) else { return false }
+            return try testPersistence(
+                first, added: added, home: home, support: support,
+                firstSnapshot: firstSnapshot, secondSnapshot: secondSnapshot, managedSnapshot: managedSnapshot
+            )
+        } catch {
+            print("Codex profile store self-test failed: \(error)")
+            return false
+        }
+
+        func testExecutionPreferences(_ first: CodexProfileStore) throws -> Bool {
             let invalidPreference = CodexExecutionPreference(
                 model: .gpt52,
                 reasoningEffort: .ultra,
@@ -3153,7 +3164,13 @@ enum CodexProfileStoreSelfTest {
                 print("Codex profile store self-test failed: unexpected system preference error")
                 return false
             }
+            return true
+        }
 
+        func testPersistence(
+            _ first: CodexProfileStore, added: CodexProfile, home: URL, support: URL,
+            firstSnapshot: UsageSnapshot, secondSnapshot: UsageSnapshot, managedSnapshot: UsageSnapshot
+        ) throws -> Bool {
             try testWriteAuth(for: added, email: "managed@example.com")
             try first.record(managedSnapshot, for: added.id)
             let duplicate = try first.addManagedProfile()
@@ -3585,7 +3602,25 @@ enum CodexProfileStoreSelfTest {
                 print("Codex profile store self-test failed: preserve system login")
                 return false
             }
-            var policyProfile = restored.profiles.first { $0.id == added.id }!
+            guard let profile = restored.profiles.first(where: { $0.id == added.id }),
+                try testWarmUpPolicy(profile, official: official), try testResetAndSync()
+            else { return false }
+            try restored.discardManagedProfile(added.id)
+            guard Set(restored.profiles.map(\.id)) == ["system", preserved.id],
+                try Data(contentsOf: preserved.codexHomeURL.appendingPathComponent("auth.json")) == systemAuth,
+                restored.selectedMonitorProfileID == "system",
+                restored.selectedLaunchProfileID == "system"
+            else {
+                print("Codex profile store self-test failed: removal")
+                return false
+            }
+            guard WorkspacePresentation.selfTest() else { return false }
+            print("Codex profile store self-test passed")
+            return true
+        }
+
+        func testWarmUpPolicy(_ profile: CodexProfile, official: CodexOfficialProfileSnapshot) throws -> Bool {
+            var policyProfile = profile
             policyProfile.officialProfile = nil
             policyProfile.lastSnapshot = CodexAccountSnapshot(
                 accountType: "chatgpt",
@@ -4057,6 +4092,10 @@ enum CodexProfileStoreSelfTest {
                 print("Codex profile store self-test failed: stable account identity binding")
                 return false
             }
+            return true
+        }
+
+        func testResetAndSync() throws -> Bool {
             // 重置卡计数：自然滚动不计；同窗口额度回落与提前开新窗口计次；手动校正后系统卡与管理卡共享
             let resetHome = root.appendingPathComponent("reset-home", isDirectory: true)
             let resetSupport = root.appendingPathComponent("reset-support", isDirectory: true)
@@ -4318,21 +4357,7 @@ enum CodexProfileStoreSelfTest {
                 print("Codex profile store self-test failed: mismatched system auth must not sync")
                 return false
             }
-            try restored.discardManagedProfile(added.id)
-            guard Set(restored.profiles.map(\.id)) == ["system", preserved.id],
-                try Data(contentsOf: preserved.codexHomeURL.appendingPathComponent("auth.json")) == systemAuth,
-                restored.selectedMonitorProfileID == "system",
-                restored.selectedLaunchProfileID == "system"
-            else {
-                print("Codex profile store self-test failed: removal")
-                return false
-            }
-            guard WorkspacePresentation.selfTest() else { return false }
-            print("Codex profile store self-test passed")
             return true
-        } catch {
-            print("Codex profile store self-test failed: \(error)")
-            return false
         }
     }
 

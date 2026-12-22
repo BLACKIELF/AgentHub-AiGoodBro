@@ -96,12 +96,14 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
         self.copyMatching = copyMatching
     }
 
-    private func query(_ kind: MessageChannelKind) -> [String: Any] {
-        [
+    private func query(_ kind: MessageChannelKind, allowInteraction: Bool) -> [String: Any] {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.blackielf.codex-account-manager-next.message-channel.\(kind.rawValue)",
             kSecAttrAccount as String: "default",
         ]
+        if !allowInteraction { FeishuKeychainInteraction.silence(&query) }
+        return query
     }
 
     func load(_ kind: MessageChannelKind, completion: @escaping (Result<MessageChannelCredential?, FeishuWebhookError>) -> Void) {
@@ -116,7 +118,7 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
             guard !read.isFinished else { return }
             do {
                 let value: MessageChannelCredential? = try self.interaction.perform(allowInteraction: false) {
-                    try self.readStoredCredential(kind)
+                    try self.readStoredCredential(kind, allowInteraction: false)
                 }
                 read.finish(.success(value))
             } catch let error as FeishuWebhookError { read.finish(.failure(error)) } catch { read.finish(.failure(.invalidNotification)) }
@@ -132,7 +134,7 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
                     // Check after both the channel queue and the shared Security
                     // interaction lock: abandoned queued work never opens a dialog.
                     guard request.begin() else { return nil }
-                    do { return .success(try self.readStoredCredential(kind)) } catch let error as FeishuWebhookError { return .failure(error) } catch {
+                    do { return .success(try self.readStoredCredential(kind, allowInteraction: true)) } catch let error as FeishuWebhookError { return .failure(error) } catch {
                         return .failure(.invalidNotification)
                     }
                 }
@@ -141,8 +143,8 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
         }
     }
 
-    private func readStoredCredential(_ kind: MessageChannelKind) throws -> MessageChannelCredential? {
-        var query = self.query(kind)
+    private func readStoredCredential(_ kind: MessageChannelKind, allowInteraction: Bool) throws -> MessageChannelCredential? {
+        var query = self.query(kind, allowInteraction: allowInteraction)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -175,7 +177,7 @@ final class MessageChannelKeychainStore: MessageChannelCredentialStoring {
                 try self.interaction.perform(allowInteraction: allowInteraction) {
                     let data = try JSONEncoder().encode(value.validated(for: kind))
                     guard data.count <= 32768 else { throw FeishuWebhookError.invalidNotification }
-                    let query = self.query(kind)
+                    let query = self.query(kind, allowInteraction: allowInteraction)
                     let attributes: [String: Any] = [
                         kSecValueData as String: data,
                         kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,

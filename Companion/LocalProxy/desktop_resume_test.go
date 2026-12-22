@@ -15,6 +15,45 @@ func rpcObject(t *testing.T, raw []byte) map[string]any {
 	return value
 }
 
+func TestDesktopLockedLegacyProviderNeedsExplicitFork(t *testing.T) {
+	for _, tc := range []struct{ method, provider, kind string }{
+		{"thread/resume", "aigoodbro_local", "modelProviderNotConfigured"},
+		{"thread/fork", "aigoodbro_local", "modelProviderNotConfigured"},
+		{"thread/resume", "another", "modelProviderNotConfigured"},
+		{"thread/resume", "aigoodbro_local", "modelProviderPolicyConflict"},
+	} {
+		t.Run(tc.method+"/"+tc.provider+"/"+tc.kind, func(t *testing.T) {
+			var backend, client bytes.Buffer
+			b := desktopRPCBridge{backend: &backend, client: &client}
+			defer b.close()
+			if err := b.writeRequest([]byte(`{"method":"` + tc.method + `","id":42,"params":{"threadId":"old"}}`)); err != nil {
+				t.Fatal(err)
+			}
+			backend.Reset()
+			raw := []byte(`{"jsonrpc":"2.0","id":42,"error":{"code":-32600,"message":"original","data":{"type":"` + tc.kind + `","modelProvider":"` + tc.provider + `"}}}`)
+			if err := b.fromBackend(raw); err != nil {
+				t.Fatal(err)
+			}
+			if backend.Len() != 0 || len(b.resumes) != 0 || len(b.firstTurn) != 0 {
+				t.Fatal("refusal was replayed or retained")
+			}
+			if tc.method != "thread/resume" || tc.provider != "aigoodbro_local" || tc.kind != "modelProviderNotConfigured" {
+				if !bytes.Equal(client.Bytes(), raw) {
+					t.Fatal("unrelated error changed")
+				}
+				return
+			}
+			reply := rpcObject(t, client.Bytes())
+			problem := reply["error"].(map[string]any)
+			data := problem["data"].(map[string]any)
+			if reply["id"] != float64(42) || reply["jsonrpc"] != "2.0" || problem["code"] != float64(-32600) ||
+				data["type"] != tc.kind || data["modelProvider"] != tc.provider || !bytes.Contains(client.Bytes(), []byte("Fork the original thread")) {
+				t.Fatal("missing hint or lost structured error")
+			}
+		})
+	}
+}
+
 func TestDesktopResumePreservesPartialOverrides(t *testing.T) {
 	metadata := []byte(`{"result":{"thread":{"model":"saved-model","reasoningEffort":"max"}}}`)
 	cases := []struct{ name, params, model, effort string }{

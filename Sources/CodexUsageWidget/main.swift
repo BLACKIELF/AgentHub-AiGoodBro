@@ -35,6 +35,10 @@ struct CodexAccountManagerNextMain {
             _ = NSApplication.shared
             exit(ThemeReadabilityPreview.render(to: URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)) ? 0 : 1)
         }
+        if CommandLine.arguments.contains("--self-test-meeting-bridge") {
+            exit(AiGoodMeetingBridgeSelfTest.run() ? 0 : 1)
+        }
+
         if CommandLine.arguments.contains("--self-test-section-sizes") {
             exit(HomeSectionSizingSelfTest.run() ? 0 : 1)
         }
@@ -215,17 +219,16 @@ struct CodexAccountManagerNextMain {
         if let probeIndex = CommandLine.arguments.firstIndex(of: "--probe-thread-history-id"),
             CommandLine.arguments.indices.contains(probeIndex + 1)
         {
-            let completed = DispatchSemaphore(value: 0)
-            var result: Result<CodexThreadHistorySnapshot, CodexThreadHistoryError>?
-            DispatchQueue.global(qos: .utility).async {
-                result = CodexThreadHistoryProbe.capture(
-                    threadID: CommandLine.arguments[probeIndex + 1]
-                )
-                completed.signal()
+            let threadID = CommandLine.arguments[probeIndex + 1]
+            let results = AsyncStream<Result<CodexThreadHistorySnapshot, CodexThreadHistoryError>> { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.yield(CodexThreadHistoryProbe.capture(threadID: threadID))
+                    continuation.finish()
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) { continuation.finish() }
             }
-            guard completed.wait(timeout: .now() + 20) == .success,
-                let result
-            else {
+            var iterator = results.makeAsyncIterator()
+            guard let result = await iterator.next() else {
                 print("Codex thread history metadata probe timed out")
                 exit(1)
             }

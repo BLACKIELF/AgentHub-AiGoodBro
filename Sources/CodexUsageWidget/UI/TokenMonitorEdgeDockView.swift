@@ -415,7 +415,16 @@ struct TokenMonitorEdgeDockRailView: View {
         } else if cell.kind == .provider {
             VStack(spacing: 2) {
                 ZStack {
-                    if cell.providerID == "codex", cell.headlineMetricID == "five-hour", cell.headlineValueLabel == "∞" {
+                    if cell.providerID == "antigravity", quotaStyle == .ring {
+                        let secondary = cell.accounts.first { $0.id == cell.headlineAccountID }?.antigravity?.claudeAndGPT
+                        QuotaPercentageRing(
+                            percent: cell.percentRemaining, diameter: 42, lineWidth: focused ? 4 : 3,
+                            tint: warnColors && (cell.severityRemainingPercent ?? 100) < 20 ? .red : .blue, showsValue: false)
+                        QuotaPercentageRing(percent: secondary?.remaining, diameter: 32, lineWidth: 2, tint: .orange, showsValue: false)
+                        Text(QuotaAvailabilityPresentation.percentText(cell.percentRemaining))
+                            .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.8).frame(width: 26)
+                    } else if cell.providerID == "codex", cell.headlineMetricID == "five-hour", cell.headlineValueLabel == "∞" {
                         QuotaPercentageRing(percent: nil, diameter: 42, lineWidth: focused ? 4.5 : 3.5, isWeeklyOnlyPro: true)
                             .help(QuotaAvailabilityPresentation.weeklyOnlyProHelp(language))
                     } else if cell.headlineValueLabel == nil, quotaStyle == .fish {
@@ -452,7 +461,8 @@ struct TokenMonitorEdgeDockRailView: View {
                     cell.providerID == "codex" && cell.headlineMetricID == "seven-day"
                         ? language.text("7 天", "7d")
                         : cell.providerID == "codex" && cell.headlineMetricID == "five-hour"
-                            ? language.text("5 小时", "5h") : (cell.headlineValueLabel ?? cell.title)
+                            ? language.text("5 小时", "5h")
+                            : cell.providerID == "antigravity" && !cell.accountBindingMissing ? "Gemini" : (cell.headlineValueLabel ?? cell.title)
                 )
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -498,6 +508,12 @@ struct TokenMonitorEdgeDockRailView: View {
 
     private func accessibilityValue(_ cell: TokenMonitorEdgeDockCell) -> String {
         if cell.kind == .proxy { return cell.proxyStatusTitle(language) }
+        if cell.providerID == "antigravity", !cell.accountBindingMissing {
+            let secondary = cell.accounts.first { $0.id == cell.headlineAccountID }?.antigravity?.claudeAndGPT
+            let unknown = language.text("未知", "Unknown")
+            return "Gemini " + (cell.percentRemaining.map(percentText) ?? unknown)
+                + ", Claude + GPT " + (secondary?.remaining.map(percentText) ?? unknown)
+        }
         guard cell.isAvailable else {
             return cell.providerID == "grok" || cell.providerID == "claude"
                 ? providerHeadline(cell) : language.text("暂不可用", "Unavailable")
@@ -589,7 +605,7 @@ struct TokenMonitorEdgeDockCardView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 9) {
                         header
-                        if cell.kind != .proxy {
+                        if cell.kind != .proxy && cell.providerID != "antigravity" {
                             Text(snapshotDescription ?? cell.snapshotDescription(language))
                                 .font(.system(size: 10)).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -603,6 +619,14 @@ struct TokenMonitorEdgeDockCardView: View {
                             sessionsContent
                         } else if cell.kind == .stat {
                             statisticsContent
+                        } else if cell.providerID == "antigravity" {
+                            if cell.accountBindingMissing {
+                                Text(cell.snapshotDescription(language)).font(.caption).foregroundStyle(.secondary)
+                            } else if let account = visibleAccounts.first {
+                                Text(account.name).font(.caption.weight(.medium))
+                                    .lineLimit(1).truncationMode(.middle).help(account.name)
+                            }
+                            AntigravityQuotaDetails(quota: visibleAccounts.first?.antigravity ?? .init(), language: language)
                         } else {
                             limitsContent
                         }

@@ -70,7 +70,10 @@ with tempfile.TemporaryDirectory(prefix="agb-client-") as folder:
     fake.chmod(0o700)
     env = dict(os.environ, FIXTURE_ROOT=str(folder), FIXTURE_CLI=str(fake), OPENAI_API_KEY="must-not-inherit")
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-sdk", sdk, "-module-cache-path", str(folder / "cache"), str(ROOT / "Sources/CodexUsageWidget/Services/ProviderProxyClientLauncher.swift"), str(folder / "stubs.swift"), "-o", str(folder / "fixture")], check=True)
+    services = ROOT / "Sources/CodexUsageWidget/Services"
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-sdk", sdk, "-module-cache-path", str(folder / "cache"),
+                    str(services / "ProviderProxyClientLauncher.swift"), str(services / "MagpieAccountReader.swift"),
+                    str(folder / "stubs.swift"), "-o", str(folder / "fixture")], check=True)
     subprocess.run([str(folder / "fixture")], env=env, check=True)
     child_env = {"CODEX_HOME": str(folder / "proxy-clients/codex-claude") + "/", "AIGOODBRO_PROXY_KEY": "fixture-key"}
     subprocess.run([str(fake), "-m", "fixture-model"], cwd=folder, env=child_env, check=True)

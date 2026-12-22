@@ -249,6 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let fetchedAt: Date?
         let hasIdentity: Bool
         let windows: [LocalCLIQuotaWindow]
+        let observations: [LocalCLIQuotaObservation]
         let balance: Double?
         let currency: String?
 
@@ -260,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             fetchedAt = quota?.fetchedAt
             hasIdentity = quota?.identityFingerprint != nil
             windows = quota?.windows ?? []
+            observations = profile.kind == .antigravity ? quota?.quotaObservations ?? [] : []
             balance = quota?.balance
             currency = quota?.balanceCurrency
         }
@@ -299,6 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private weak var taskOverviewMenuItem: NSMenuItem?
     private let screenshotRequests = PassthroughSubject<NSWindow, Never>()
     private let guideRequests = PassthroughSubject<Void, Never>()
+    // Launch Services may deliver a URL before createMainWindow installs its subscriber.
+    private let meetingRequests = CurrentValueSubject<MeetingHandoffRequest?, Never>(nil)
     private var statusItem: NSStatusItem?
     private var statusPopover: NSPopover?
     private var statusPopoverSize = CodexAccountMenuView.preferredSize
@@ -316,6 +320,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var lastRenderedStatusItemPresentation: StatusItemPresentation?
     private var lastRenderedStatusItemAppearanceName: NSAppearance.Name?
     private var lastRenderedStatusItemPaletteIdentity: PaletteRenderIdentity?
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let bridge = AiGoodMeetingBridgeService()
+        for url in urls {
+            guard let route = bridge.route(url) else { continue }
+            showMainWindow()
+            if case .handoff(let location) = route {
+                meetingRequests.send(MeetingHandoffRequest(location: location))
+            }
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -468,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 paletteCatalog: paletteCatalog,
                 screenshotRequests: screenshotRequests.eraseToAnyPublisher(),
                 guideRequests: guideRequests.eraseToAnyPublisher(),
+                meetingRequests: meetingRequests.compactMap { $0 }.eraseToAnyPublisher(),
                 onSaveWorkspaceScreenshot: { [weak self] in
                     guard let self, let window = self.window else { return }
                     self.screenshotRequests.send(window)
@@ -688,8 +704,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         for profile in localCLIAccounts.profiles {
             guard let quota = localCLIAccounts.quotas[profile.id] else { continue }
             expiries.append(quota.fetchedAt.addingTimeInterval(300.05))
-            if profile.kind == .grok {
+            if profile.kind == .grok || profile.kind == .antigravity {
                 expiries.append(contentsOf: quota.windows.compactMap(\.resetsAt))
+                expiries.append(contentsOf: quota.quotaObservations.compactMap(\.resetsAt))
             }
         }
         if let expiry = expiries.filter({ $0 > now }).min() {
@@ -865,6 +882,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             let quota = localCLIAccounts.quotas[accountID]
         {
             expiries.append(contentsOf: quota.windows.filter { $0.id == prefs.selectedMetricID }.compactMap(\.resetsAt))
+        }
+        if prefs.selectedProviderID == "antigravity", let accountID = prefs.selectedProfileID,
+            let quota = localCLIAccounts.quotas[accountID]
+        {
+            expiries.append(contentsOf: quota.windows.compactMap(\.resetsAt))
+            expiries.append(contentsOf: quota.quotaObservations.compactMap(\.resetsAt))
         }
         if let expiry = expiries.filter({ $0 > now }).min() {
             floatingBubbleExpiryTimer = Timer.scheduledTimer(

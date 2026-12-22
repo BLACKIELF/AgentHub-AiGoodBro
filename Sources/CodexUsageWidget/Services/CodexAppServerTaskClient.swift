@@ -659,7 +659,9 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
         return await withTaskCancellationHandler(
             operation: {
                 await withCheckedContinuation { continuation in
-                    queue.async { [weak self] in
+                    // The client and its pending maps are owned by this serial
+                    // queue. A cancelled submission must still resume its waiter.
+                    let request = DispatchWorkItem { [weak self] in
                         guard admission.isActive, shouldSend(), let self, self.isConnected, self.connectionMode == .sharedDaemon,
                             self.initializeTimeout == nil, self.webSocket != nil
                         else {
@@ -682,6 +684,7 @@ final class CodexAppServerTaskClient: CodexTaskEventClient {
                             self.pendingPauseRequests.removeValue(forKey: id)?(nil)
                         }
                     }
+                    queue.async(execute: request)
                 }
             }, onCancel: { admission.cancel() })
     }

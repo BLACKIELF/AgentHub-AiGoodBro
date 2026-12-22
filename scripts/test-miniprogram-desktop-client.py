@@ -42,17 +42,21 @@ def sha(data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--server-root', type=Path, required=True, help='Explicit Mini Program checkout; never its .runtime')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--desktop-only', action='store_true', help='Run the Swift mock contract only, without the Mini server')
+    mode.add_argument('--server-root', type=Path, help='Explicit Mini Program checkout; never its .runtime')
     parser.add_argument('--evidence', type=Path, default=ROOT / '.local-artifacts/miniprogram-interface-1015v1/tests')
     parser.add_argument('--http-only-from', type=Path, help='Reuse a hash-matching compiled client and mock result; run only the affected HTTP chain')
     args = parser.parse_args()
+    if args.desktop_only and args.http_only_from:
+        parser.error('--http-only-from requires --server-root')
     evidence = args.evidence.resolve()
     evidence.mkdir(parents=True, exist_ok=True)
     frozen = {path: path.read_bytes() for path in INPUTS}
     # Freeze all top-level source modules because the server owner can add a require dependency.
-    server_dir = args.server_root.resolve() / 'server'
-    server_inputs = {path: path.read_bytes() for path in sorted(server_dir.glob('*.cjs')) if path.is_file() and not path.is_symlink()}
-    if server_dir / 'server.cjs' not in server_inputs:
+    server_dir = args.server_root.resolve() / 'server' if args.server_root else None
+    server_inputs = {} if args.desktop_only else {path: path.read_bytes() for path in sorted(server_dir.glob('*.cjs')) if path.is_file() and not path.is_symlink()}
+    if not args.desktop_only and server_dir / 'server.cjs' not in server_inputs:
         raise ValueError('Explicit server root does not contain regular source modules')
     for source, data in frozen.items():
         target = evidence / 'frozen-source' / source.relative_to(ROOT)
@@ -119,7 +123,7 @@ def main():
                 receipt['mockExitCode'] = result.returncode
                 if result.returncode == 0:
                     receipt['mock'] = json.loads(result.stdout.strip().splitlines()[-1])
-            if receipt.get('mockExitCode') == 0:
+            if receipt.get('mockExitCode') == 0 and not args.desktop_only:
                 frozen_server = folder / 'server'
                 frozen_server.mkdir()
                 for path, data in server_inputs.items():
@@ -135,11 +139,14 @@ def main():
         receipt.setdefault('mockExitCode', None)
         receipt['httpExitCode'] = bridge.returncode if bridge else None
         receipt['inputMatchCurrent'] = all(path.read_bytes() == data for path, data in frozen.items())
-        receipt['serverInputMatchCurrent'] = all(path.read_bytes() == data for path, data in server_inputs.items())
-        receipt['serverModuleSetMatchCurrent'] = set(server_inputs) == {path for path in server_dir.glob('*.cjs') if path.is_file() and not path.is_symlink()}
-        receipt['ok'] = bool(receipt['compileExitCode'] == 0 and receipt['mockExitCode'] == 0 and bridge and bridge.returncode == 0
-                             and receipt['inputMatchCurrent'] and receipt['serverInputMatchCurrent'] and receipt['serverModuleSetMatchCurrent'])
-        receipt['output'] = output.replace(str(ROOT), '<workspace>').replace(str(args.server_root.resolve()), '<mini-source>').replace(raw, '<fixture>')
+        receipt['scope'] = 'desktop-only' if args.desktop_only else 'desktop-and-mini'
+        receipt['ok'] = receipt['compileExitCode'] == 0 and receipt['mockExitCode'] == 0 and receipt['inputMatchCurrent']
+        if not args.desktop_only:
+            receipt['serverInputMatchCurrent'] = all(path.read_bytes() == data for path, data in server_inputs.items())
+            receipt['serverModuleSetMatchCurrent'] = set(server_inputs) == {path for path in server_dir.glob('*.cjs') if path.is_file() and not path.is_symlink()}
+            receipt['ok'] = bool(receipt['ok'] and bridge and bridge.returncode == 0 and receipt['serverInputMatchCurrent'] and receipt['serverModuleSetMatchCurrent'])
+            output = output.replace(str(args.server_root.resolve()), '<mini-source>')
+        receipt['output'] = output.replace(str(ROOT), '<workspace>').replace(raw, '<fixture>')
     (evidence / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')
     print(receipt['output'], end='')
     print(json.dumps({key: value for key, value in receipt.items() if key not in ('inputs', 'serverInputs', 'output')}, sort_keys=True))
