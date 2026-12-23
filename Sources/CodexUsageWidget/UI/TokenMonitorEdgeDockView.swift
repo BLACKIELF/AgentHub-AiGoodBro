@@ -211,15 +211,29 @@ private struct EdgeDockRevealMouseView: NSViewRepresentable {
     func updateNSView(_ view: MouseView, context: Context) { view.onReveal = onReveal }
 }
 
+final class EdgeDockRailActivity: ObservableObject {
+    @Published private(set) var visible = false
+
+    func update(_ value: Bool) {
+        if visible != value { visible = value }
+    }
+}
+
 private struct EdgeDockRunningArc: View {
+    let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static func paused(active: Bool, reduceMotion: Bool) -> Bool {
+        !active || reduceMotion
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+        let paused = Self.paused(active: active, reduceMotion: reduceMotion)
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: paused)) { context in
             Circle().trim(from: 0, to: 0.25)
                 .stroke(Color.primary.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 .frame(width: 28, height: 28)
-                .rotationEffect(.degrees(reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4 * 360))
+                .rotationEffect(.degrees(paused ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4 * 360))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -272,6 +286,7 @@ struct TokenMonitorEdgeDockRailView: View {
     var refreshEnabled = false
     var isRefreshing = false
     var runningIndicatorEnabled = true
+    @ObservedObject var activity = EdgeDockRailActivity()
     var onRefreshAll: (() -> Void)? = nil
     var onPin: () -> Void = {}
     var onPage: (Int) -> Void = { _ in }
@@ -410,7 +425,7 @@ struct TokenMonitorEdgeDockRailView: View {
                         .offset(x: -1, y: -1)
                 }
                 .overlay {
-                    if runningIndicatorEnabled && cell.activeWorkCount > 0 { EdgeDockRunningArc() }
+                    if runningIndicatorEnabled && cell.activeWorkCount > 0 { EdgeDockRunningArc(active: activity.visible) }
                 }
         } else if cell.kind == .provider {
             VStack(spacing: 2) {
@@ -444,7 +459,7 @@ struct TokenMonitorEdgeDockRailView: View {
                 }
                 .frame(width: 42, height: 42)
                 .overlay {
-                    if runningIndicatorEnabled && cell.activeWorkCount > 0 { EdgeDockRunningArc() }
+                    if runningIndicatorEnabled && cell.activeWorkCount > 0 { EdgeDockRunningArc(active: activity.visible) }
                 }
                 .overlay(alignment: .topTrailing) {
                     if let label = cell.accountBadge {

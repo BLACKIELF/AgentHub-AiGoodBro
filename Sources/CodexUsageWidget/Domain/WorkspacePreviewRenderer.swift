@@ -738,7 +738,7 @@ enum WorkspacePreviewRenderer {
             settings.agentNavigation = AgentNavigationState(
                 initialized: true, customized: true,
                 orderedVisibleProviderIDs: [AgentNavCatalog.codexID] + LocalCLIKind.allCases.map(\.rawValue))
-            let reference = ISO8601DateFormatter().date(from: "2026-12-31T15:00:00Z")!
+            let reference = TokenMonitorResponse.timestamp("2026-12-31T15:00:00Z")!
             let store = fixtureStore(
                 accountCount: 3, root: root, language: language,
                 includeResetExpiryDisclosureFixtures: true, referenceDate: reference)
@@ -812,7 +812,7 @@ enum WorkspacePreviewRenderer {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let catalog = PaletteCatalog.loadFromMainBundle()
-            let referenceDate = ISO8601DateFormatter().date(from: "2026-12-31T15:00:00Z")!
+            let referenceDate = TokenMonitorResponse.timestamp("2026-12-31T15:00:00Z")!
             let store = fixtureStore(
                 accountCount: 8, root: root, referenceDate: referenceDate,
                 includeProxyLayoutFixtures: true)

@@ -4,6 +4,21 @@ import Foundation
 /// string from `CreditBalancePresentation`; rounding and grouping stay on the string so
 /// very large balances never lose precision through `Double`.
 enum CreditBalanceNumberText {
+    private static let grouping: NSCache<NSLocale, NumberFormatter> = {
+        let cache = NSCache<NSLocale, NumberFormatter>()
+        cache.countLimit = 16
+        return cache
+    }()
+
+    private static func groupingFormatter(_ locale: Locale) -> NumberFormatter {
+        if let existing = grouping.object(forKey: locale as NSLocale) { return existing }
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        grouping.setObject(formatter, forKey: locale as NSLocale)
+        return formatter
+    }
+
     static func compact(_ raw: String, locale: Locale) -> String {
         let negative = raw.hasPrefix("-")
         let unsigned = (negative ? String(raw.dropFirst()) : raw).replacingOccurrences(of: ",", with: "")
@@ -25,9 +40,7 @@ enum CreditBalanceNumberText {
             }
             if carry { digits.insert("1", at: 0) }
         }
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
+        let formatter = groupingFormatter(locale)
         let primaryGroup = max(1, formatter.groupingSize)
         let secondaryGroup = formatter.secondaryGroupingSize > 0 ? formatter.secondaryGroupingSize : primaryGroup
         var remaining = String(digits)

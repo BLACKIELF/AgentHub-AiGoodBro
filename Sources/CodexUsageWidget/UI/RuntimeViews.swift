@@ -48,17 +48,13 @@ struct RuntimeLogoView: View {
 }
 
 private enum RuntimeLogo {
+    private static let codex = BundledArtwork.image("codex-color.png")
+    private static let claude = BundledArtwork.image("claudecode-template.png")
+
     static func image(for scope: RuntimeScope) -> NSImage? {
-        let name: String
         switch scope {
-        case .codex:
-            name = "codex-color"
-        case .claudeCode:
-            name = "claudecode-template"
+        case .codex: return codex
+        case .claudeCode: return claude
         }
-        guard let url = Bundle.main.url(forResource: name, withExtension: "png") else {
-            return nil
-        }
-        return NSImage(contentsOf: url)
     }
 }

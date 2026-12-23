@@ -36,6 +36,15 @@ struct NativeHostFixture {
         guard CommandLine.arguments.count == 3 else { fatalError("helper and fixture directory required") }
         let helper = URL(fileURLWithPath: CommandLine.arguments[1])
         let root = URL(fileURLWithPath: CommandLine.arguments[2])
+        let starting = AntigravityProxyStore(
+            supportDirectory: root.appendingPathComponent("cancel-start"), helperURL: helper, credentialStore: MemoryCredentials())
+        let launch = Task { await starting.start() }
+        await eventually("startup did not begin") { starting.phase != .stopped }
+        starting.stop()
+        launch.cancel()
+        await launch.value
+        require(starting.phase == .stopped && starting.issue == nil, "cancelled startup overwrote explicit stop")
+        await stop(starting)
         try modelDetailValidation()
         try await modelDetailSnapshots(helper: helper, root: root)
         try await largeModelSnapshot(helper: helper, root: root)

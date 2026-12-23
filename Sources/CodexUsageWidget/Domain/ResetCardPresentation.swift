@@ -45,15 +45,22 @@ enum ResetCardPresentation {
         let tooltip: String
     }
 
+    private static let fullExpiry = expiryFormatter("yyyy-MM-dd HH:mm")
+    private static let shortExpiry = expiryFormatter("MM-dd HH:mm")
+
+    private static func expiryFormatter(_ pattern: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 8 * 3600)
+        formatter.dateFormat = pattern
+        return formatter
+    }
+
     static func expiryDisclosure(
         count: Int?, expiries: [Date], fetchedAt: Date?, readSucceeded: Bool,
         now: Date, language: WidgetLanguage
     ) -> ExpiryDisclosure {
         let dates = orderedExpiries(expiries, now: now)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 8 * 3600)
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
         var lines = [language.text("到期时间 · 北京时间（UTC+8）", "Expiry · Beijing time (UTC+8)")]
         if !readSucceeded {
             lines.append(language.text("读取未成功 · 上次记录", "Read unsuccessful · previous records"))
@@ -61,7 +68,7 @@ enum ResetCardPresentation {
             lines.append(language.text("上次快照 · 待刷新", "Last snapshot · refresh needed"))
         }
         for date in dates {
-            lines.append(formatter.string(from: date) + (date <= now ? language.text("（已过记录日期）", " (past recorded date)") : ""))
+            lines.append(fullExpiry.string(from: date) + (date <= now ? language.text("（已过记录日期）", " (past recorded date)") : ""))
         }
         if let count, count >= 0 {
             let missing = max(0, count - dates.count)
@@ -72,14 +79,11 @@ enum ResetCardPresentation {
             lines.append(language.text("可用数量未确认", "Available count unconfirmed"))
         }
         if dates.isEmpty { lines.append(language.text("未提供到期时间", "No expiry reported")) }
-        formatter.dateFormat = "MM-dd HH:mm"
         let upcoming = dates.filter { $0 > now }.prefix(1)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
         let text = upcoming.map { date in
-            formatter.dateFormat =
-                calendar.component(.year, from: date) == calendar.component(.year, from: now)
-                ? "MM-dd HH:mm" : "yyyy-MM-dd HH:mm"
+            let formatter = calendar.component(.year, from: date) == calendar.component(.year, from: now) ? shortExpiry : fullExpiry
             return formatter.string(from: date)
         }.joined(separator: " · ")
         let prefix =

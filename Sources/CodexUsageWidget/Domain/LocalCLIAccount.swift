@@ -515,17 +515,29 @@ struct GrokResetStatusObservation: Codable, Equatable, Sendable {
     }
 
     private static func parseDate(_ value: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
+        LocalCLITimestamp.parse(value)
     }
 
     private static func iso8601(_ date: Date) -> String {
+        LocalCLITimestamp.string(date, includingFraction: true)
+    }
+}
+
+enum LocalCLITimestamp {
+    private static let lock = NSLock()
+    private static let plain = ISO8601DateFormatter()
+    private static let fractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    static func parse(_ value: String) -> Date? {
+        lock.withLock { fractional.date(from: value) ?? plain.date(from: value) }
+    }
+
+    static func string(_ date: Date, includingFraction: Bool = false) -> String {
+        lock.withLock { (includingFraction ? fractional : plain).string(from: date) }
     }
 }
 

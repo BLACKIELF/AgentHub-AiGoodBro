@@ -1,10 +1,46 @@
 import AppKit
 import SwiftUI
 
+/// The signed app has a fixed set of fallback icons. Read the compressed
+/// bytes once on the preparation task. AppKit still decodes them on demand.
+enum BundledArtwork {
+    static let files: [String: Data] = {
+        let names = ["codex-color.png", "codex-template.png", "claudecode-template.png", "AiGoodBro-icon.png", "AiGoodBro-wechat.jpg"]
+        var result: [String: Data] = [:]
+        for name in names {
+            guard let url = Bundle.main.url(forResource: name, withExtension: nil) else { continue }
+            result[name] = try? Data(contentsOf: url)
+        }
+        return result
+    }()
+
+    static func image(_ name: String) -> NSImage? {
+        files[name].flatMap { NSImage(data: $0) }
+    }
+}
+
 /// Reuse the upstream artwork already bundled inside the signed TokenMonitorEngine.
 /// The application icon and custom account avatars remain AiGoodBro-owned.
+@MainActor
 enum UpstreamProviderArtwork {
-    private static let cache = NSCache<NSString, NSImage>()
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    // The signed bundle is immutable. The index is a negative cache for every
+    // missing ID without retaining arbitrary strings supplied by providers.
+    nonisolated static let sources: [String: String] = {
+        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("TokenMonitorEngine/upstream/assets/icons", isDirectory: true),
+            let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        else { return [:] }
+        var result: [String: String] = [:]
+        for file in files where file.pathExtension == "svg" {
+            result[file.deletingPathExtension().lastPathComponent] = try? String(contentsOf: file, encoding: .utf8)
+        }
+        return result
+    }()
 
     static func image(for providerID: String) -> NSImage? {
         let id = providerID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -27,13 +63,7 @@ enum UpstreamProviderArtwork {
             name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 })
         else { return nil }
         if let cached = cache.object(forKey: name as NSString) { return cached }
-        guard let resourceURL = Bundle.main.resourceURL else { return nil }
-        let url =
-            resourceURL
-            .appendingPathComponent("TokenMonitorEngine/upstream/assets/icons", isDirectory: true)
-            .appendingPathComponent(name)
-            .appendingPathExtension("svg")
-        guard var artwork = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        guard var artwork = sources[name] else { return nil }
         // The web artwork uses an em-sized viewport. AppKit reads it as 1 pt,
         // so give the native SVG representation a real viewport before SwiftUI scales it.
         if let start = artwork.range(of: "<svg"),

@@ -363,10 +363,10 @@ final class AppSettings: ObservableObject {
     }
 
     func restoreSimpleCustomModules() {
-        simpleCustomShowPlatformOverview = true
-        simpleCustomShowMonitoredQuota = true
-        simpleCustomShowCodexAccounts = true
-        simpleCustomShowUsageAutomation = true
+        if !simpleCustomShowPlatformOverview { simpleCustomShowPlatformOverview = true }
+        if !simpleCustomShowMonitoredQuota { simpleCustomShowMonitoredQuota = true }
+        if !simpleCustomShowCodexAccounts { simpleCustomShowCodexAccounts = true }
+        if !simpleCustomShowUsageAutomation { simpleCustomShowUsageAutomation = true }
     }
 
     @Published private(set) var paletteID: String
@@ -585,17 +585,18 @@ final class AppSettings: ObservableObject {
     func setAvatar(_ record: AccountAvatarRecord, for profileID: String) {
         var table = accountAvatars
         table.set(record, for: profileID)
-        accountAvatars = table
+        if accountAvatars != table { accountAvatars = table }
     }
 
     @discardableResult
     func selectPalette(_ id: String) -> PaletteSelectionResult {
         guard paletteCatalog.contains(id) else {
-            paletteFallbackNotice = PaletteFallbackNotice(unavailableID: id)
+            let notice = PaletteFallbackNotice(unavailableID: id)
+            if paletteFallbackNotice != notice { paletteFallbackNotice = notice }
             return .unavailable
         }
-        paletteID = id
-        paletteFallbackNotice = nil
+        if paletteID != id { paletteID = id }
+        if paletteFallbackNotice != nil { paletteFallbackNotice = nil }
         defaults.set(id, forKey: Self.paletteIDKey)
         return .selected
     }
@@ -613,12 +614,14 @@ final class AppSettings: ObservableObject {
     @discardableResult
     func setRuntime(_ scope: RuntimeScope, visible: Bool) -> Bool {
         if visible {
+            guard !visibleRuntimeScopes.contains(scope) else { return true }
             visibleRuntimeScopes = Self.orderedRuntimeScopes(Set(visibleRuntimeScopes + [scope]))
             return true
         }
         guard visibleRuntimeScopes.count > 1 else {
             return false
         }
+        guard visibleRuntimeScopes.contains(scope) else { return true }
         visibleRuntimeScopes = visibleRuntimeScopes.filter { $0 != scope }
         return true
     }
@@ -660,15 +663,15 @@ final class AppSettings: ObservableObject {
 
     func resetStatusItemPreferences() {
         StatusItemPreferencesStore.reset(defaults: defaults)
-        statusItemPreferences = .accountRing
+        if statusItemPreferences != .accountRing { statusItemPreferences = .accountRing }
     }
 
     @discardableResult
     func requestGlobalShortcut(_ shortcut: GlobalShortcut) -> Bool {
         if let current = globalShortcut, shortcut.matchesRegistration(of: current) {
-            globalShortcut = shortcut
+            if current != shortcut { globalShortcut = shortcut }
             shortcut.save(defaults: defaults)
-            globalShortcutError = nil
+            if globalShortcutError != nil { globalShortcutError = nil }
             return true
         }
         if let error = shortcut.validationError {
@@ -724,10 +727,10 @@ final class AppSettings: ObservableObject {
     }
 
     func skipUpdateVersion(_ version: String) {
-        skippedUpdateVersion = version
+        if skippedUpdateVersion != version { skippedUpdateVersion = version }
     }
 
     func clearSkippedUpdateVersion() {
-        skippedUpdateVersion = nil
+        if skippedUpdateVersion != nil { skippedUpdateVersion = nil }
     }
 }

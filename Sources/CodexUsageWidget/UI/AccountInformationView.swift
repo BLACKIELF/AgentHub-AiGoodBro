@@ -177,10 +177,7 @@ struct AccountInformationView: View {
 
     private func date(_ value: Date?) -> String {
         guard let value, value.timeIntervalSince1970.isFinite else { return "—" }
-        let formatter = DateFormatter()
-        formatter.locale = language.locale
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        let formatter = PresentationFormatters.date("yyyy-MM-dd HH:mm", locale: language.locale, zone: TimeZone(identifier: "Asia/Shanghai")!)
         return formatter.string(from: value) + language.text(" 北京时间", " UTC+8")
     }
 }

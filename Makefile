@@ -51,6 +51,10 @@ MODULE_CACHE_PATH ?= $(BUILD_DIR)/ModuleCache
 SWIFTC_TARGET_FLAGS := -target $(TARGET_TRIPLE) -sdk "$(SDK_PATH)" -module-cache-path "$(MODULE_CACHE_PATH)"
 SWIFT_OPTIMIZATION ?= -O
 SWIFTC_PARALLELISM ?= -j 4
+# Keep the matching line tables outside the signed app for crash symbolication.
+ifneq ($(filter -O -Osize,$(SWIFT_OPTIMIZATION)),)
+RELEASE_FLAGS := -Xlinker -dead_strip -gline-tables-only -Xfrontend -no-clang-module-breadcrumbs -debug-prefix-map "$(CURDIR)=."
+endif
 MACOS_SDK_MAJOR := $(shell /usr/libexec/PlistBuddy -c "Print Version" "$(SDK_PATH)/SDKSettings.plist" 2>/dev/null | cut -d. -f1)
 SWIFTC_FEATURE_FLAGS :=
 
@@ -87,13 +91,20 @@ build:
 	mkdir -p "$(RESOURCES_DIR)/UpstreamCharts"
 	cp -R Resources/UpstreamCharts/ "$(RESOURCES_DIR)/UpstreamCharts/"
 	/usr/bin/xattr -dr com.apple.quarantine "$(APP_DIR)" 2>/dev/null || true
-	MACOSX_DEPLOYMENT_TARGET="$(DEPLOYMENT_TARGET)" swiftc $(SWIFT_OPTIMIZATION) $(SWIFTC_PARALLELISM) -parse-as-library $(SWIFTC_TARGET_FLAGS) $(SWIFTC_FEATURE_FLAGS) $(SOURCES) \
+	MACOSX_DEPLOYMENT_TARGET="$(DEPLOYMENT_TARGET)" swiftc $(SWIFT_OPTIMIZATION) $(RELEASE_FLAGS) $(SWIFTC_PARALLELISM) -parse-as-library $(SWIFTC_TARGET_FLAGS) $(SWIFTC_FEATURE_FLAGS) $(SOURCES) \
 		-o "$(MACOS_DIR)/$(APP_NAME)" \
 		-framework Cocoa \
 		-framework Carbon \
 		-framework Security \
 		-framework SwiftUI \
 		-framework UserNotifications
+ifneq ($(RELEASE_FLAGS),)
+	ditto "$(MACOS_DIR)/$(APP_NAME).dSYM" "$(BUILD_DIR)/$(APP_NAME).dSYM"
+	rm -rf "$(MACOS_DIR)/$(APP_NAME).dSYM"
+	xcrun strip -x "$(MACOS_DIR)/$(APP_NAME)"
+	uuid="$$(xcrun dwarfdump --uuid "$(MACOS_DIR)/$(APP_NAME)" | awk '/^UUID:/ {print $$2}')"; \
+		test -n "$$uuid" && test "$$uuid" = "$$(xcrun dwarfdump --uuid "$(BUILD_DIR)/$(APP_NAME).dSYM" | awk '/^UUID:/ {print $$2}')"
+endif
 	python3 scripts/prepare-companion-resources.py --resources "$(RESOURCES_DIR)" --arch "$(ARCH_NAME)" --sign-identity "$(SIGN_IDENTITY)" $(if $(filter 1,$(BUNDLE_COMPANION)),--include-hub,)
 	$(if $(filter 1,$(BUNDLE_LOCAL_PROXY)),python3 scripts/prepare-local-proxy-resources.py --resources "$(RESOURCES_DIR)" --arch "$(ARCH_NAME)" --sign-identity "$(SIGN_IDENTITY)",@true)
 	$(if $(filter 1,$(BUNDLE_ANTIGRAVITY_PROXY)),python3 scripts/prepare-antigravity-proxy-resources.py --resources "$(RESOURCES_DIR)" --arch "$(ARCH_NAME)" --sign-identity "$(SIGN_IDENTITY)",@true)
@@ -131,6 +142,7 @@ verify-runtime-resources:
 test: build
 	@$(MAKE) --no-print-directory verify-runtime-resources BUILD_DIR="$(BUILD_DIR)"
 	$(SELF_TEST_RUNNER) --skip-build --build-dir "$(BUILD_DIR)"
+	python3 scripts/test-magpie-quota-snapshot.py
 	python3 scripts/test-edge-dock-registration.py
 	python3 scripts/test-edge-dock-state.py
 	python3 scripts/test-host-broken-pipe.py

@@ -452,10 +452,7 @@ struct TokenMonitorEdgeDockRateSample: Equatable {
         if let displayValue { return displayValue }
         if value > 0, value < 0.1 { return "<0.1" }
         if value > 0, value < 1 {
-            let formatter = NumberFormatter()
-            formatter.locale = language.locale
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 1
+            let formatter = PresentationFormatters.number(language.locale, maximum: 1)
             return formatter.string(from: NSNumber(value: value)) ?? "—"
         }
         let rounded = value.rounded()

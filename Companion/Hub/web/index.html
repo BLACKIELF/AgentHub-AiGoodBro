@@ -870,10 +870,6 @@
       const byteWarningRatio = 0.85;
       const sampleRequestID = "00000000-0000-4000-8000-000000000000";
       const utf8Encoder = new TextEncoder();
-      const dispatchCodes = {
-        evan: "A", liuye5985: "B", kadoocasyunda74: "C",
-        blackielovelife998: "D", yangjinchen00: "E", axuanzai0917: "F"
-      };
 
       /* task-live-logic:start */
       function appendLiveAssistant(current, chunk, occurredAt, messageOffset) {
@@ -1951,7 +1947,7 @@
 
       function quotaCard(account) {
         const alias = aliasText(account.alias, "未知账号");
-        const code = dispatchCodes[alias];
+        const code = account.dispatchCode;
         const card = element("article", "quota-card");
         const head = element("div", "quota-card-head");
         head.append(
@@ -1971,8 +1967,8 @@
         const accounts = state.accounts
           .filter(account => account && account.source === "matched_alias")
           .sort((left, right) => {
-            const leftCode = dispatchCodes[left.alias] || "Z";
-            const rightCode = dispatchCodes[right.alias] || "Z";
+            const leftCode = left.dispatchCode || "Z";
+            const rightCode = right.dispatchCode || "Z";
             return leftCode.localeCompare(rightCode) || String(left.alias).localeCompare(String(right.alias));
           });
         ui["quota-list"].setAttribute("aria-busy", String(state.connected && !state.managerLoaded));

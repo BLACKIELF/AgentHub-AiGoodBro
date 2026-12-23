@@ -137,11 +137,7 @@ enum HomeEngineProjection {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = response.flatMap { TimeZone(identifier: $0.timezone) } ?? TimeZone(identifier: "Asia/Shanghai")!
         let end = calendar.startOfDay(for: now)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = PresentationFormatters.day(calendar)
         var daily: [String: Int64] = [:]
         var seen = Set<String>()
         var invalid = false
@@ -202,11 +198,7 @@ enum HomeEngineProjection {
             let chosen = calendar.startOfDay(for: min(customStart, now))
             start = min(chosen, end)
         }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = PresentationFormatters.day(calendar)
         var daily: [String: Int64] = [:]
         var seen = Set<String>()
         var invalid = false
@@ -256,11 +248,7 @@ enum HomeEngineProjection {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = response.flatMap { TimeZone(identifier: $0.timezone) } ?? TimeZone(identifier: "Asia/Shanghai")!
         let end = calendar.startOfDay(for: now)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = PresentationFormatters.day(calendar)
         let to = formatter.string(from: end)
         switch range {
         case .sevenDays:
@@ -2041,7 +2029,7 @@ struct CodexAccountManagerView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Text(language.text("Magpie 额度", "Magpie limits"))
-                        Text(homeMagpieReadStatus(card)).lineLimit(1)
+                        Text(homeMagpieReadStatus(card, now: now)).lineLimit(1)
                     }
                 }
                 .font(.caption2)
@@ -2069,13 +2057,13 @@ struct CodexAccountManagerView: View {
         Group {
             if displayedAccountLayout == .rows {
                 HStack(alignment: .center, spacing: 14) {
-                    homeMagpieIdentity(card)
+                    homeMagpieIdentity(card, now: now)
                         .frame(minWidth: 150, maxWidth: 220, alignment: .leading)
                     homeMagpieQuota(card, now: now)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    homeMagpieIdentity(card)
+                    homeMagpieIdentity(card, now: now)
                     homeMagpieQuota(card, now: now)
                 }
             }
@@ -2092,30 +2080,30 @@ struct CodexAccountManagerView: View {
         }
     }
 
-    private func homeMagpieIdentity(_ card: MagpieQuotaCard) -> some View {
+    private func homeMagpieIdentity(_ card: MagpieQuotaCard, now: Date) -> some View {
         HStack(spacing: 8) {
             ProviderMark(providerID: card.providerID, slot: .list)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: card.title).font(.system(size: 12, weight: .semibold))
                     .lineLimit(1).help(card.title)
-                Text(homeMagpieReadStatus(card))
+                Text(homeMagpieReadStatus(card, now: now))
                     .font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
     }
 
-    private func homeMagpieReadStatus(_ card: MagpieQuotaCard) -> String {
+    private func homeMagpieReadStatus(_ card: MagpieQuotaCard, now: Date) -> String {
         guard let readAt = card.readAt else { return language.text("读取时间未知", "Read time unknown") }
         let title =
-            magpieQuotaStore.unavailable || card.isPrevious
+            magpieQuotaStore.unavailable || card.isStale(at: now)
             ? language.text("上次读数 ", "Previous reading ") : language.text("读取于 ", "Read ")
         return title + language.dateTime(readAt)
     }
 
     private func homeMagpieQuota(_ card: MagpieQuotaCard, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let current = !card.isStale(at: now) && !magpieQuotaStore.unavailable
+        return VStack(alignment: .leading, spacing: 4) {
             if ["antigravity", "agy-cli"].contains(card.providerID) {
-                let current = !card.isPrevious && !magpieQuotaStore.unavailable
                 homeAntigravityQuota(
                     card.windows.compactMap { window in
                         HomeAntigravityQuotaWindow(
@@ -2133,7 +2121,7 @@ struct CodexAccountManagerView: View {
                         let expired = window.resetAt.map { $0 <= now } ?? false
                         CompactQuotaView(
                             title: window.title + (window.unlimited ? " · " + language.text("不限", "Unlimited") : (window.detail.map { " · " + $0 } ?? "")),
-                            remaining: expired ? nil : window.remainingPercent,
+                            remaining: current && !expired ? window.remainingPercent : nil,
                             reset: window.resetAt, horizontalDetails: true
                         )
                     }

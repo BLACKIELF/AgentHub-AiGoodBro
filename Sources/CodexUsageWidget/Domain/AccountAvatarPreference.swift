@@ -117,13 +117,19 @@ enum AccountAvatarImageProcessor {
         }
     }
 
-    static func inspect(url: URL) -> Result<(width: Int, height: Int, uti: String?), Rejection> {
+    static func inspect(url: URL) -> Result<(width: Int, height: Int, uti: String?, data: Data), Rejection> {
         let ext = url.pathExtension.lowercased()
         if ["svg", "svgz", "eps", "pdf"].contains(ext) { return .failure(.vector) }
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
-        if let size = values?.fileSize, size > maxBytes { return .failure(.tooLarge) }
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+            values.isRegularFile == true, let size = values.fileSize
+        else { return .failure(.undecodable) }
+        guard size <= maxBytes else { return .failure(.tooLarge) }
+        guard let file = try? FileHandle(forReadingFrom: url) else { return .failure(.undecodable) }
+        defer { try? file.close() }
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, options) else { return .failure(.undecodable) }
+        guard let data = try? file.read(upToCount: maxBytes + 1), data.count == size,
+            let source = CGImageSourceCreateWithData(data as CFData, options)
+        else { return .failure(.undecodable) }
         let uti = CGImageSourceGetType(source) as String?
         if let uti, uti.contains("svg") { return .failure(.vector) }
         guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
@@ -132,7 +138,7 @@ enum AccountAvatarImageProcessor {
         else { return .failure(.undecodable) }
         if width > maxSide || height > maxSide { return .failure(.tooWide) }
         if width <= 0 || height <= 0 { return .failure(.empty) }
-        return .success((width, height, uti))
+        return .success((width, height, uti, data))
     }
 
     static func renderPNG(image: NSImage, crop: CGRect) -> Data? {
@@ -154,14 +160,23 @@ enum AccountAvatarImageProcessor {
 struct AccountAvatarAssetStore {
     var root: URL
 
+    // A save creates a new asset ID. Retire the old bitmap on explicit removal.
+    private static let images: NSCache<NSURL, NSImage> = {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
     func url(for assetID: String) -> URL {
         root.appendingPathComponent("\(assetID).png")
     }
 
     func load(assetID: String) -> NSImage? {
         let url = url(for: assetID)
-        guard FileManager.default.isReadableFile(atPath: url.path) else { return nil }
-        return NSImage(contentsOf: url)
+        if let existing = Self.images.object(forKey: url as NSURL) { return existing }
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        Self.images.setObject(image, forKey: url as NSURL)
+        return image
     }
 
     func savePNG(_ data: Data, profileID: String) throws -> String {
@@ -173,7 +188,9 @@ struct AccountAvatarAssetStore {
     }
 
     func remove(assetID: String) {
-        try? FileManager.default.removeItem(at: url(for: assetID))
+        let url = url(for: assetID)
+        Self.images.removeObject(forKey: url as NSURL)
+        try? FileManager.default.removeItem(at: url)
     }
 
     private func stableToken(_ profileID: String) -> String {

@@ -57,7 +57,7 @@
     },
     {
       "path": "manager_overview.go",
-      "sha256": "f0a3e7096a2cae5604338ba5ceebd9e0a162649fb0146dee44e6daa0130bed23"
+      "sha256": "5e8ae4a1dc57531d25f75f648b534d4d1d1246f85e4362c5f82ce49d1129f9e7"
     },
     {
       "path": "process_other.go",
@@ -81,7 +81,7 @@
     },
     {
       "path": "web/index.html",
-      "sha256": "287f59e409f949bdd02ad5794f7728ea29e48e6b718d2577c236d9f7fa649d6d"
+      "sha256": "b14b3ac601be5a28e4f2ad2a334a887c38234c0ee594282b9a243bf1f2654b95"
     },
     {
       "path": "web/desktop_content_logic_test.js",
@@ -93,6 +93,7 @@
     }
   ],
   "distributionChanges": [
+    "Quota display codes are resolved from matched alias fingerprints without embedding personal alias strings in the dashboard.",
     "Runtime configuration may enable only the bundled Codex adapter; optional providers are not advertised without configuration.",
     "Codex pool tasks freeze saved and derived effective execution preferences for standard, sol_luna, and luna_direct; any child-enabled custom slot requires a fresh CLI-and-role-bound local capability report and a task-private next_preset_worker role copy."
   ]

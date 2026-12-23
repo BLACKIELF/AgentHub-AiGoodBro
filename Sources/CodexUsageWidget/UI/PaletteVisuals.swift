@@ -13,7 +13,7 @@ final class PaletteAssetStore {
     func image(for descriptor: PaletteAssetDescriptor) -> NSImage? {
         let key = descriptor.url as NSURL
         if let image = images.object(forKey: key) { return image }
-        guard let image = NSImage(contentsOf: descriptor.url) else { return nil }
+        guard let image = NSImage(data: descriptor.validatedSVG) else { return nil }
         images.setObject(image, forKey: key)
         return image
     }

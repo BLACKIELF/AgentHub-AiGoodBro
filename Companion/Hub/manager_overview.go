@@ -283,7 +283,18 @@ type managerOverview struct {
 	UpdatedAt time.Time                `json:"updatedAt"`
 }
 
+// Legacy display codes are presentation only. Never ship account names in the web client.
+var legacyDisplayCodes = map[string]string{
+	"ae74f72d212fb9871302a2459aeaf7b20bc2f792e4852be648a7d4e63967d9b1": "A",
+	"e7a2b9a85b76cba88afe7e02d60df6cb86de6781c9da25c348f9b872d154f804": "B",
+	"d3ecdd398c1c3570881e9bfc4ca12646dfe247373e3ec0ca77de9a2894abe0f3": "C",
+	"8aaeae9bffda37ce1ec0ba181820f49d8ffb5c346d4b64b238ca65ba0234db8f": "D",
+	"98b7ef992c6db5be70148a9f2ee095e99f3e1d1703a10616c94db9ed2f6e0a2f": "E",
+	"2fd8f12f415612c39a06f96f2b056ded010e9b40b84587e7d6e0c9d1b4b93504": "F",
+}
+
 type managerAccountOverview struct {
+	DispatchCode                 string     `json:"dispatchCode,omitempty"`
 	DispatchWindowOpen           bool       `json:"-"`
 	Alias                        string     `json:"alias"`
 	Email                        string     `json:"email,omitempty"`
@@ -364,6 +375,9 @@ func readManagerOverview(path string, accounts []AccountConfig, now time.Time) (
 			DispatchWindowOpen:           profile.DispatchParticipationWindow.allows(now),
 			AutomaticSwitchParticipation: profile.AutomaticSwitchParticipation,
 			LastQuotaReadFailureAt:       appleReferenceTime(profile.LastQuotaReadFailureAt),
+		}
+		if matched {
+			account.DispatchCode = legacyDisplayCodes[activityHash(alias)]
 		}
 		if profile.LastSnapshot == nil {
 			account.Status = "暂无数据"

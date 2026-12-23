@@ -3,6 +3,15 @@ import Darwin
 
 @main
 struct CodexAccountManagerNextMain {
+    private static func prepareViewResources() async {
+        await Task.detached(priority: .userInitiated) {
+            _ = BundledArtwork.files
+            _ = PaletteCatalog.loadFromMainBundle()
+            _ = UpstreamProviderArtwork.sources
+            _ = RecommendationCatalog.bundled
+        }.value
+    }
+
     @MainActor static func main() async {
         // A helper may close stdin between the liveness check and write. Let
         // FileHandle report EPIPE so callers handle failure instead of killing the host.
@@ -29,6 +38,9 @@ struct CodexAccountManagerNextMain {
             exit(
                 await ProviderProxyClientLauncher.runNative(
                     provider: provider, model: CommandLine.arguments[3], workingDirectory: URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true)))
+        }
+        if CommandLine.arguments.contains(where: { $0.hasPrefix("--render-") }) {
+            await prepareViewResources()
         }
         if let index = CommandLine.arguments.firstIndex(of: "--render-theme-audit"),
             CommandLine.arguments.indices.contains(index + 1)
@@ -364,6 +376,7 @@ struct CodexAccountManagerNextMain {
                 _ = NextAppInstanceLease.runningOwner()?.activate(options: [.activateAllWindows])
                 return
             }
+            await prepareViewResources()
             let app = NSApplication.shared
             let delegate = AppDelegate()
             app.delegate = delegate

@@ -244,11 +244,7 @@ enum LocalCLIModelReceiptBridge {
             guard number > 0 else { return nil }
             return Date(timeIntervalSince1970: TimeInterval(number))
         case let raw as String:
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: raw) { return date }
-            formatter.formatOptions = [.withInternetDateTime]
-            return formatter.date(from: raw)
+            return LocalCLITimestamp.parse(raw)
         default:
             return nil
         }

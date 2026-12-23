@@ -20,6 +20,7 @@ struct AccountAvatarEditor: View {
     @State private var scaleOrigin: CGFloat?
     @State private var errorText: String?
     @State private var warningText: String?
+    @State private var selection: URL?
 
     init(
         target: AccountAvatarTarget,
@@ -63,7 +64,10 @@ struct AccountAvatarEditor: View {
             .pickerStyle(.segmented)
             .onChange(of: mode) { _ in
                 errorText = mode == .emoji ? AccountAvatarEmoji.validationMessage(emojiDraft, language: language) : nil
-                if mode != .image { warningText = nil }
+                if mode != .image {
+                    selection = nil
+                    warningText = nil
+                }
             }
             if mode == .emoji {
                 TextField(language.text("一个 emoji", "One emoji"), text: $emojiDraft)
@@ -102,11 +106,17 @@ struct AccountAvatarEditor: View {
                     .keyboardShortcut(.cancelAction)
                 Button(language.text("保存", "Save"), action: save)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(mode == .emoji ? AccountAvatarEmoji.validationMessage(emojiDraft, language: language) != nil : mode == .image && pickedImage == nil)
+                    .disabled(
+                        mode == .emoji
+                            ? AccountAvatarEmoji.validationMessage(emojiDraft, language: language) != nil : mode == .image && (pickedImage == nil || selection != nil))
             }
         }
         .padding(24)
         .frame(width: 560)
+        .task(id: selection) {
+            guard let url = selection else { return }
+            await loadImage(at: url)
+        }
     }
 
     private func preview(slot: ProviderIconSlot, image: NSImage?) -> some View {
@@ -182,18 +192,32 @@ struct AccountAvatarEditor: View {
         panel.canChooseDirectories = false
         panel.title = language.text("选择头像图片", "Choose an avatar image")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        switch AccountAvatarImageProcessor.inspect(url: url) {
+        selection = url
+    }
+
+    @MainActor private func loadImage(at url: URL) async {
+        let reader = Task.detached(priority: .userInitiated) { AccountAvatarImageProcessor.inspect(url: url) }
+        let result = await withTaskCancellationHandler {
+            await reader.value
+        } onCancel: {
+            reader.cancel()
+        }
+        guard !Task.isCancelled, selection == url, mode == .image else { return }
+        selection = nil
+        let data: Data
+        switch result {
         case .failure(let reason):
             errorText = reason.message(language)
             return
         case .success(let info):
+            data = info.data
             if info.width < AccountAvatarImageProcessor.recommendedMinSide || info.height < AccountAvatarImageProcessor.recommendedMinSide {
                 warningText = language.text("图片小于 128×128，放大后可能模糊。", "This image is smaller than 128×128 and may look soft.")
             } else {
                 warningText = nil
             }
         }
-        guard let image = NSImage(contentsOf: url) else {
+        guard let image = NSImage(data: data) else {
             errorText = AccountAvatarImageProcessor.Rejection.undecodable.message(language)
             return
         }

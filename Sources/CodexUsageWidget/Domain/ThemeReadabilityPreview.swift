@@ -91,7 +91,7 @@ enum ThemeReadabilityPreview {
             let catalog = PaletteCatalog.loadFromMainBundle()
             let settings = AppSettings(defaults: defaults, paletteCatalog: catalog, previewAvatarRoot: root.appendingPathComponent("avatars"))
             settings.language = .zh
-            let reference = ISO8601DateFormatter().date(from: "2026-12-31T15:00:00Z")!
+            let reference = TokenMonitorResponse.timestamp("2026-12-31T15:00:00Z")!
             let store = WorkspacePreviewRenderer.fixtureStore(
                 accountCount: 10, root: root, includeQuotaEdgeCases: true,
                 includeResetExpiryDisclosureFixtures: true, referenceDate: reference)

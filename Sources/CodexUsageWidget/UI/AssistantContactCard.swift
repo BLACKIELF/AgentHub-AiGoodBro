@@ -3,10 +3,7 @@ import SwiftUI
 
 enum AssistantContact {
     static let wechatID = "AiGoodBro"
-    static let qrImage: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "AiGoodBro-wechat", withExtension: "jpg") else { return nil }
-        return NSImage(contentsOf: url)
-    }()
+    static let qrImage = BundledArtwork.image("AiGoodBro-wechat.jpg")
 }
 
 struct AssistantContactCard: View {

@@ -801,11 +801,7 @@ enum TokenMonitorNativePreviewRenderer {
         let timezone = TimeZone(identifier: "Asia/Shanghai")!
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timezone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = timezone
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = PresentationFormatters.day(calendar)
 
         let dates = (0..<dayCount).compactMap { offset -> String? in
             guard let date = calendar.date(byAdding: .day, value: offset - (dayCount - 1), to: endDate) else { return nil }
@@ -904,7 +900,7 @@ enum TokenMonitorNativePreviewRenderer {
             requestId: "native-preview-fixture",
             operation: .collectUsage,
             engine: .init(repository: "Javis603/token-monitor", commit: TokenMonitorResponse.commit, version: "fixture"),
-            collectedAt: ISO8601DateFormatter().string(from: endDate),
+            collectedAt: TokenMonitorResponse.timestampString(endDate),
             timezone: "Asia/Shanghai",
             status: .ok,
             sources: [.init(id: sourceID, providerId: providerID, status: .ok, coverage: .known, reasonCode: nil)],
@@ -961,7 +957,7 @@ enum TokenMonitorNativePreviewRenderer {
     }
 
     private static func hubStore() -> TokenMonitorHubSyncStore {
-        let timestamp = ISO8601DateFormatter().string(from: referenceDate)
+        let timestamp = TokenMonitorResponse.timestampString(referenceDate)
         let currentDeviceID = "fixture-local-device"
         func period(_ tokens: Int64, _ cost: Double) -> TokenMonitorHubPeriod {
             TokenMonitorHubPeriod(totalTokens: tokens, costUSD: cost)

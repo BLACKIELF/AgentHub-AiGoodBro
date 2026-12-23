@@ -80,12 +80,16 @@ struct RecommendationCatalog: Decodable, Equatable, Sendable {
         !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private static func validDate(_ value: String) -> Bool {
+    private static let dayParser: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.isLenient = false
-        return formatter.date(from: value).map { formatter.string(from: $0) == value } ?? false
+        return formatter
+    }()
+
+    private static func validDate(_ value: String) -> Bool {
+        dayParser.date(from: value).map { dayParser.string(from: $0) == value } ?? false
     }
 }

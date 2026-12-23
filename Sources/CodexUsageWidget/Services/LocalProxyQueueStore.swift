@@ -1816,6 +1816,8 @@ struct LocalProxyDisplayPublicationGate<Value: Equatable> {
         exitCleanupTask?.cancel()
         outputTask?.cancel()
         quotaTask?.cancel()
+        displayPublishTask?.cancel()
+        displayPublishTask = nil
         selfCheckTask?.cancel()
         phase = .stopping
         try? input?.close()
@@ -2548,7 +2550,7 @@ struct LocalProxyDisplayPublicationGate<Value: Equatable> {
             quotaTask = Task { [weak self] in
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
-                    guard let self, self.phase == .running else { return }
+                    guard !Task.isCancelled, let self, self.runID == run, self.phase == .running else { return }
                     self.pruneMembershipSnapshots(at: ProcessInfo.processInfo.systemUptime)
                     self.refreshStatus()
                 }
@@ -2864,20 +2866,21 @@ struct LocalProxyDisplayPublicationGate<Value: Equatable> {
 
     private func publishDisplayRows(immediately: Bool = false) {
         let uptime = ProcessInfo.processInfo.systemUptime
-        switch displayGate.offer(panelOrderedDisplayRows, at: uptime, immediate: immediately) {
+        let ordered = panelOrderedDisplayRows
+        switch displayGate.offer(ordered, at: uptime, immediate: immediately) {
         case .unchanged:
             displayPublishTask?.cancel()
             displayPublishTask = nil
         case .publish:
             displayPublishTask?.cancel()
             displayPublishTask = nil
-            displayRows = panelOrderedDisplayRows
+            displayRows = ordered
         case .deferUntil(let deadline):
             guard displayPublishTask == nil else { return }
             displayPublishTask = Task { [weak self] in
                 let nanoseconds = UInt64(max(0, deadline - ProcessInfo.processInfo.systemUptime) * 1_000_000_000)
                 do { try await Task.sleep(nanoseconds: nanoseconds) } catch { return }
-                guard let self else { return }
+                guard !Task.isCancelled, let self, !self.forceTerminationRequested else { return }
                 self.displayPublishTask = nil
                 self.publishDisplayRows()
             }

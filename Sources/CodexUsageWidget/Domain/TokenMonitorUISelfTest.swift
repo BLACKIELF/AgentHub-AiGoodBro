@@ -231,6 +231,12 @@ enum TokenMonitorUISelfTest {
         expect(countdown(.infinity).contains("待公开来源公布"), "invalid timestamps do not trap or create a fake timer")
         expect(ResetCountdownPresentation.label(deadline: nil, now: start, kind: .accountWindow, language: .zh) == "重置时间未知", "missing reset time stays unknown")
         let deadline = start.addingTimeInterval(61)
+        for (seconds, step) in [(3_600.0, 60.0), (3_599, 30), (120, 30), (119, 1), (0.25, 0.25)] {
+            let home = ResetCountdownSchedule(deadline: start.addingTimeInterval(seconds), adaptive: true)
+            expect(Array(home.entries(from: start, mode: .normal).prefix(2)) == [start, start.addingTimeInterval(step)], "adaptive home cadence")
+        }
+        let expired = ResetCountdownSchedule(deadline: start, adaptive: true)
+        expect(Array(expired.entries(from: start, mode: .normal).prefix(2)) == [start], "no home ticks after reset")
         let schedule = ResetCountdownSchedule(deadline: deadline)
         let ticks = Array(schedule.entries(from: start, mode: .normal).prefix(5))
         expect(
@@ -620,6 +626,12 @@ enum TokenMonitorUISelfTest {
         let assetID = try? store.savePNG(png, profileID: "profile/one")
         expect(assetID != nil && store.load(assetID: assetID ?? "") != nil, "managed PNG is readable")
         expect(!(assetID ?? "").contains("/"), "asset IDs do not embed paths")
+        if let assetID, case .success(let info) = AccountAvatarImageProcessor.inspect(url: store.url(for: assetID)) {
+            expect(info.data == png && info.width > 0 && info.height > 0, "avatar import displays the same bytes that passed inspection")
+            expect(store.load(assetID: assetID) === store.load(assetID: assetID), "repeated avatar renders reuse a cached image")
+        } else {
+            expect(false, "a generated PNG passes avatar import")
+        }
         store.remove(assetID: assetID ?? "")
         expect(store.load(assetID: assetID ?? "") == nil, "missing files fall back")
         let svg = tmp.appendingPathComponent("x.svg")

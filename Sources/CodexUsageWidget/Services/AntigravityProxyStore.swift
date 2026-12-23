@@ -82,7 +82,9 @@ final class AntigravityProxyStore: ObservableObject {
     }
 
     func start(networkProxy: String = "") async {
-        guard !forceTerminationRequested, canStart else { return }
+        guard !forceTerminationRequested, !Task.isCancelled, canStart else { return }
+        let run = UUID()
+        runID = run
         phase = .starting
         issue = nil
         do {
@@ -135,8 +137,6 @@ final class AntigravityProxyStore: ObservableObject {
             child.standardInput = stdin
             child.standardOutput = stdout
             child.standardError = FileHandle.nullDevice
-            let run = UUID()
-            runID = run
             process = child
             input = stdin.fileHandleForWriting
             clientKey = client
@@ -188,8 +188,9 @@ final class AntigravityProxyStore: ObservableObject {
             }
             if runID == run, phase == .starting { throw AntigravityProxyFailure.connection }
         } catch {
-            guard !forceTerminationRequested else { return }
+            guard !forceTerminationRequested, runID == run else { return }
             stop()
+            if Task.isCancelled { return }
             phase = .failed
             issue = Self.message(for: error)
         }
@@ -214,6 +215,9 @@ final class AntigravityProxyStore: ObservableObject {
         authorizationUserCode = nil
         signInPending = false
         runID = nil
+        // Late events from this run can no longer land. Keep failed removals
+        // revoked while their generation remains in the persisted inventory.
+        revoked.formIntersection(records.map { Self.credentialKey($0.id, $0.generation) })
         try? send(["command": "shutdown"])
         try? input?.close()
         input = nil

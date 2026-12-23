@@ -41,29 +41,33 @@ enum MessageNoticeFormat {
         return value
     }
 
-    private static func formatted(_ date: Date, pattern: String) -> String {
+    private static let clock = makeFormatter("HH:mm")
+    private static let day = makeFormatter("MM/dd HH:mm")
+    private static let year = makeFormatter("yy/MM/dd HH:mm")
+
+    private static func makeFormatter(_ pattern: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = calendar
         formatter.timeZone = beijingTimeZone
         formatter.dateFormat = pattern
-        return formatter.string(from: date)
+        return formatter
     }
 
     static func shortTime(_ date: Date, now: Date = Date()) -> String {
-        if calendar.isDate(date, inSameDayAs: now) { return formatted(date, pattern: "HH:mm") }
+        if calendar.isDate(date, inSameDayAs: now) { return clock.string(from: date) }
         return shortDate(date, now: now)
     }
 
     /// Expiry timestamps always retain their month and day.
     static func shortDate(_ date: Date, now: Date = Date()) -> String {
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        return formatted(date, pattern: sameYear ? "MM/dd HH:mm" : "yy/MM/dd HH:mm")
+        return (sameYear ? day : year).string(from: date)
     }
 
     /// Generated Feishu/WeChat dates omit the year, including across years.
     static func fullDate(_ date: Date) -> String {
-        formatted(date, pattern: "MM/dd HH:mm")
+        day.string(from: date)
     }
 
     static func comparisonLines(_ comparison: CodexResetCreditComparison, language: WidgetLanguage) -> [String] {
@@ -88,10 +92,10 @@ enum MessageNoticeFormat {
         let endYear = calendar.component(.year, from: end)
         let currentYear = calendar.component(.year, from: now)
         if startYear != endYear || startYear != currentYear || endYear != currentYear {
-            return formatted(start, pattern: "yy/MM/dd HH:mm") + "→" + formatted(end, pattern: "yy/MM/dd HH:mm")
+            return year.string(from: start) + "→" + year.string(from: end)
         }
         if !alwaysDates, calendar.isDate(start, inSameDayAs: end) {
-            return shortTime(start, now: now) + "→" + formatted(end, pattern: "HH:mm")
+            return shortTime(start, now: now) + "→" + clock.string(from: end)
         }
         return shortDate(start, now: now) + "→" + shortDate(end, now: now)
     }

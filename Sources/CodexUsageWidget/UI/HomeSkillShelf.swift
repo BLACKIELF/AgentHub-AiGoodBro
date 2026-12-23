@@ -58,6 +58,7 @@ enum BundledSkill: String, CaseIterable, Identifiable {
         guard let resources = bundle.resourceURL else { return nil }
         let url = resources.appendingPathComponent("SkillLibrary/\(name)", isDirectory: true)
         let complete = ["SKILL.md", "安装说明.md"].allSatisfy { name in
+            guard !Task.isCancelled else { return false }
             let file = url.appendingPathComponent(name)
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
                 attributes[.type] as? FileAttributeType == .typeRegular,
@@ -73,14 +74,16 @@ enum BundledSkill: String, CaseIterable, Identifiable {
         "请读取 \(directory.path) 的 SKILL.md 和安装说明.md，按说明准备当前 Codex 用户级 Skill；先检查同名和近似项，已有可用安装优先复用，只在不同目标、身份或覆盖影响不明时询问，不静默覆盖。不修改认证或全局配置，不读取密钥、不调用模型或执行付费请求；\(installBoundary)"
     }
 
-    var prompt: String? {
+    var prompt: String? { prompt(directory: directory()) }
+
+    func prompt(directory: URL?) -> String? {
         guard self != .aihot else { return nil }
         if self == .wechat { return entry?.copyText }
         if self == .quickToggle {
             guard let source = entry?.sourceURL else { return nil }
             return "请从 \(source) 的官方 Releases 为我的系统安装兼容的轻唤 App；先检查已有安装，有可用安装则复用，覆盖影响不明时说明，不修改现有快捷键或绕过系统安全检查，完成后告诉我如何使用。"
         }
-        return directory().map { installPrompt(directory: $0) }
+        return directory.map { installPrompt(directory: $0) }
     }
 
     @MainActor static var installationProbes: [RecommendationVisibilityStore.Probe] {
@@ -267,6 +270,35 @@ private struct SkillInstallSheet: View {
     let visibility: RecommendationVisibilityStore
     @Environment(\.dismiss) private var dismiss
     @State private var status: String?
+    @State private var package: Package?
+
+    private struct Package: Sendable {
+        let skill: BundledSkill
+        let directory: URL?
+        let prompt: String?
+    }
+
+    // At most one result per immutable, bundled recommendation.
+    @MainActor private static var packages: [BundledSkill: Package] = [:]
+
+    @MainActor private func preparePackage() async {
+        if let cached = Self.packages[skill] {
+            package = cached
+            return
+        }
+        let worker = Task.detached(priority: .userInitiated) { [skill] in
+            let directory = skill.directory()
+            return Package(skill: skill, directory: directory, prompt: skill.prompt(directory: directory))
+        }
+        let result = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        guard !Task.isCancelled else { return }
+        Self.packages[skill] = result
+        package = result
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -295,7 +327,9 @@ private struct SkillInstallSheet: View {
                         "以下指令会交给 Codex。先检查已有安装，按说明复用或安装；不会静默覆盖或调用模型。", "Codex will check existing installations and follow the instructions. No silent overwrite or model calls.")
                 )
                 .font(.callout).foregroundStyle(.secondary)
-                if let prompt = skill.prompt {
+                if package?.skill != skill {
+                    ProgressView().controlSize(.small)
+                } else if let prompt = package?.prompt {
                     ScrollView {
                         Text(verbatim: prompt).font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -307,7 +341,7 @@ private struct SkillInstallSheet: View {
                             copy(prompt)
                             status = language.text("已复制，可粘贴到 Codex。", "Copied. Paste into Codex.")
                         }
-                        if let directory = skill.directory() {
+                        if let directory = package?.directory {
                             Button(language.text("查看安装包", "Show package")) {
                                 NSWorkspace.shared.activateFileViewerSelecting([directory])
                             }
@@ -342,6 +376,7 @@ private struct SkillInstallSheet: View {
             }
         }
         .padding(22).frame(width: 610)
+        .task(id: skill) { await preparePackage() }
     }
 
     private func copy(_ text: String) {

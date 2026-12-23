@@ -32,14 +32,17 @@ enum ResetCountdownPresentation {
     }
 }
 
-/// Minute updates plus one exact deadline entry, without per-second polling.
+/// Home opts into finer updates near reset. Other labels keep their minute cadence.
 struct ResetCountdownSchedule: TimelineSchedule {
     let deadline: Date
+    var adaptive = false
 
     func entries(from startDate: Date, mode: Mode) -> some Sequence<Date> {
         sequence(first: startDate) { current in
-            let next = current.addingTimeInterval(60)
-            return current < deadline && deadline < next ? deadline : next
+            let remaining = deadline.timeIntervalSince(current)
+            guard remaining > 0 else { return adaptive ? nil : current.addingTimeInterval(60) }
+            let step: TimeInterval = adaptive && remaining < 3_600 ? (remaining < 120 ? 1 : 30) : 60
+            return remaining <= step ? deadline : current.addingTimeInterval(step)
         }
     }
 }

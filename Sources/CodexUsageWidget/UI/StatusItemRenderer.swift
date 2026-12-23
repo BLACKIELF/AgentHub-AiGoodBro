@@ -538,9 +538,7 @@ struct StatusItemRenderer {
         if let cached = Self.templateCache[resourceName] {
             return cached
         }
-        if let url = Bundle.main.url(forResource: resourceName, withExtension: "png"),
-            let image = NSImage(contentsOf: url)
-        {
+        if let image = BundledArtwork.image(resourceName + ".png") {
             Self.templateCache[resourceName] = image
             return image
         }

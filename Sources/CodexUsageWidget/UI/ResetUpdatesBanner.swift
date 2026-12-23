@@ -61,11 +61,9 @@ enum PublicResetAnnouncementPresentation {
     }
 
     static func forecastTime(_ date: Date, language: WidgetLanguage) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = language.locale
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")!
-        formatter.dateFormat = language.text("yyyy年M月d日 EEEE HH:mm", "EEEE, MMM d, yyyy HH:mm")
+        let formatter = PresentationFormatters.date(
+            language.text("yyyy年M月d日 EEEE HH:mm", "EEEE, MMM d, yyyy HH:mm"), locale: language.locale,
+            zone: TimeZone(identifier: "Asia/Shanghai")!, calendar: Calendar(identifier: .gregorian))
         return formatter.string(from: date) + language.text(" · 北京时间", " · Beijing time")
     }
 
@@ -404,12 +402,7 @@ struct ResetCreditPointSummary {
     var dollarText: String {
         if hasUnlimitedBalance { return "$∞" }
         guard let points else { return "$—" }
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.numberStyle = .currency
-        formatter.currencyCode = "USD"
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
+        let formatter = PresentationFormatters.number(Locale(identifier: "en_US"), style: .currency, minimum: 2, maximum: 2)
         return formatter.string(from: NSDecimalNumber(decimal: points / 25)) ?? "$—"
     }
 

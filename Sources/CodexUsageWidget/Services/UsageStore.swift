@@ -135,7 +135,7 @@ final class UsageStore: ObservableObject {
             return
         }
         cancelStatisticsEngine(for: key)
-        statisticsEngineChoice = key.choice
+        if statisticsEngineChoice != key.choice { statisticsEngineChoice = key.choice }
         guard key.choice == .upstream else {
             engineState = TokenMonitorEngineState(phase: key.choice == .custom ? .custom : .legacy)
             return
@@ -144,8 +144,10 @@ final class UsageStore: ObservableObject {
         let cancellation = TokenMonitorCancellation()
         engineCancellation = cancellation
         engineScanKey = key
-        engineState.phase = .loading
-        engineState.failureCode = nil
+        var loading = engineState
+        loading.phase = .loading
+        loading.failureCode = nil
+        engineState = loading
         DispatchQueue.global(qos: .utility).async {
             let context = RuntimeLoadContext.live(statisticsPreference: key.preference)
             var request = TokenMonitorRequest(
@@ -180,8 +182,10 @@ final class UsageStore: ObservableObject {
                         self.updateTokenMonitorHubAfterLocalCollection(response)
                     }
                 case .failure(let failure):
-                    self.engineState.phase = .failed
-                    self.engineState.failureCode = failure
+                    var failed = self.engineState
+                    failed.phase = .failed
+                    failed.failureCode = failure
+                    self.engineState = failed
                 }
             }
         }
@@ -567,7 +571,7 @@ final class UsageStore: ObservableObject {
             }
             var seen = Set<String>()
             for candidate in candidates.prefix(1000) {
-                guard self.hasStarted, self.resetCreditAutoDesktopVerified, self.identityRefreshCancellation == nil,
+                guard !Task.isCancelled, self.hasStarted, self.resetCreditAutoDesktopVerified, self.identityRefreshCancellation == nil,
                     !self.isLaunchingCodex, !self.isLoggingIn, !self.isAccountSwitchTransactionActive,
                     self.profiles.first(where: \.isSystemProfile)?.lastSnapshot?.accountID == systemID
                 else { break }
@@ -598,7 +602,7 @@ final class UsageStore: ObservableObject {
                     continue
                 }
                 for executor in eligible {
-                    guard self.hasStarted, self.resetCreditAutoDesktopVerified, self.identityRefreshCancellation == nil,
+                    guard !Task.isCancelled, self.hasStarted, self.resetCreditAutoDesktopVerified, self.identityRefreshCancellation == nil,
                         !self.isLaunchingCodex, !self.isLoggingIn, !self.isAccountSwitchTransactionActive,
                         self.profiles.first(where: \.isSystemProfile)?.lastSnapshot?.accountID == systemID,
                         let currentOrigin = self.profiles.first(where: { $0.id == origin.id }),
@@ -624,12 +628,15 @@ final class UsageStore: ObservableObject {
                         profile: profile, accountID: account, hubAccountAlias: executor.alias,
                         lead: self.resetCreditAutoPreferences.leadSeconds, quotaFingerprint: "", admission: admission,
                         onStatus: { [weak self] status in
-                            guard let self else { return }
+                            guard let self, self.hasStarted, !Task.isCancelled, self.resetCreditAutoAdmission === admission else { return }
                             if self.resetCreditAutoStatus?.contains("人工核对") != true || status.contains("人工核对") {
                                 self.resetCreditAutoStatus = AccountDisplay.numberedName(origin, allProfiles: self.profiles) + " · " + status
                             }
                         },
-                        onConfirmedResult: { [weak self] in self?.refreshProfile(profile.id) },
+                        onConfirmedResult: { [weak self] in
+                            guard let self, self.hasStarted, !Task.isCancelled, self.resetCreditAutoAdmission === admission else { return }
+                            self.refreshProfile(profile.id)
+                        },
                         isEligible: { [weak self] in
                             if self?.isPreview == false { DispatchCodeCatalog.reload() }
                             guard let self, self.hasStarted, !self.isPreview, self.resetCreditAutoDesktopVerified,
@@ -4332,22 +4339,24 @@ final class UsageStore: ObservableObject {
         guard !isPreview else { return }
         NextLocalNotificationService.shared.authorizationStatus { [weak self] state in
             guard let self, !self.isRequestingLocalNotificationPermission else { return }
-            self.localNotificationAuthorization = state
+            if self.localNotificationAuthorization != state { self.localNotificationAuthorization = state }
+            let message: String
             let language = WidgetLanguage.storedOrAutomatic()
             switch state.status {
             case .notDetermined:
-                self.localNotificationMessage = language.text("等待 macOS 授权；点击“允许系统通知”完成设置。", "Waiting for macOS permission. Choose Allow notifications to continue.")
+                message = language.text("等待 macOS 授权；点击“允许系统通知”完成设置。", "Waiting for macOS permission. Choose Allow notifications to continue.")
             case .denied:
-                self.localNotificationMessage = language.text(
+                message = language.text(
                     "macOS 未允许通知；可在系统设置的通知中开启 Next。", "Notifications are denied in macOS. Enable Next in System Settings > Notifications.")
             case .authorized, .provisional:
-                self.localNotificationMessage =
+                message =
                     state.alertsEnabled
                     ? language.text("macOS 已允许通知；是否发送仍由本页开关控制。", "macOS permits alerts. This switch controls whether Next sends them.")
                     : language.text("macOS 提醒样式已关闭，请在系统通知设置中调整。", "Alerts are disabled in macOS notification settings.")
             case .ephemeral, .unknown:
-                self.localNotificationMessage = language.text("系统通知状态无法确认，暂不发送。", "System notification status is unverified. No notification will be sent.")
+                message = language.text("系统通知状态无法确认，暂不发送。", "System notification status is unverified. No notification will be sent.")
             }
+            if self.localNotificationMessage != message { self.localNotificationMessage = message }
         }
     }
 
@@ -7021,8 +7030,12 @@ final class UsageStore: ObservableObject {
             self?.messageChannels.updatePersonalChatTargets(choices)
         }
         taskClient.onSnapshot = { [weak self] snapshot in
-            guard let self else { return }
-            self.codexLiveTasks = snapshot
+            guard let self, self.hasStarted else { return }
+            // An in-flight admission still needs the didSet check for an
+            // independently launched legacy manager on identical snapshots.
+            if self.codexLiveTasks != snapshot || self.resetCreditAutoIdentity != nil {
+                self.codexLiveTasks = snapshot
+            }
             self.rememberForegroundCodexThread(from: snapshot)
             self.evaluateAutomaticAccountSwitch()
             self.handleTaskCompletionSnapshot(from: snapshot)
@@ -7207,6 +7220,27 @@ final class UsageStore: ObservableObject {
         }
     }
 
+    deinit {
+        fullTimer?.invalidate()
+        statisticsRolloverTimer?.invalidate()
+        statisticsFeedbackTimer?.invalidate()
+        warmUpTimer?.invalidate()
+        warmUpMaintenanceTimer?.invalidate()
+        quotaResetRefreshTimer?.invalidate()
+        resetNoticeTimer?.invalidate()
+        resetCreditAutoTimer?.invalidate()
+        resetCreditAutoTask?.cancel()
+        authRefreshWorkItem?.cancel()
+        authDirectorySource?.cancel()
+        authFileSource?.cancel()
+        for observer in [systemTimeZoneObserver, powerStateObserver, thermalStateObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        if let codexActivationObserver { NSWorkspace.shared.notificationCenter.removeObserver(codexActivationObserver) }
+        if let dispatchQuotaRefreshObserver { DistributedNotificationCenter.default().removeObserver(dispatchQuotaRefreshObserver) }
+    }
+
     @MainActor
     func stop() {
         feishuCredentialReadID = nil
@@ -7225,6 +7259,7 @@ final class UsageStore: ObservableObject {
         resetNoticeUnsavedChanges.removeAll()
         resetCreditAutoDesktopVerified = false
         resetCreditAutoAdmission?.cancel()
+        resetCreditAutoTask?.cancel()
         resetCreditAutoTimer?.invalidate()
         resetCreditAutoTimer = nil
         quotaResumeTask?.cancel()
@@ -7264,8 +7299,10 @@ final class UsageStore: ObservableObject {
         loginMaintenanceFinishes.removeAll()
         hasStarted = false
         isTaskOverviewVisible = false
+        taskClient.onSnapshot = nil
+        taskClient.onRecentThreadChoices = nil
         taskClient.stop()
-        codexLiveTasks = .disconnected
+        if codexLiveTasks != .disconnected { codexLiveTasks = .disconnected }
         fullTimer?.invalidate()
         statisticsRolloverTimer?.invalidate()
         statisticsFeedbackTimer?.invalidate()
@@ -7743,8 +7780,9 @@ final class UsageStore: ObservableObject {
 
     func selectRuntime(_ scope: RuntimeScope) {
         let nextScope = visibleRuntimeScopes.contains(scope) ? scope : (visibleRuntimeScopes.first ?? scope)
-        selectedRuntimeScope = nextScope
-        snapshot = multiRuntimeSnapshot.displaySnapshot(for: nextScope)
+        if selectedRuntimeScope != nextScope { selectedRuntimeScope = nextScope }
+        let displayed = multiRuntimeSnapshot.displaySnapshot(for: nextScope)
+        if snapshot != displayed { snapshot = displayed }
         updateLocalLifetimeHighWater()
     }
 
@@ -7796,7 +7834,8 @@ final class UsageStore: ObservableObject {
     }
 
     func updateVisibleRuntimeScopes(_ scopes: [RuntimeScope]) {
-        visibleRuntimeScopes = scopes.isEmpty ? RuntimeScope.allCases : scopes
+        let visible = scopes.isEmpty ? RuntimeScope.allCases : scopes
+        if visibleRuntimeScopes != visible { visibleRuntimeScopes = visible }
         if !visibleRuntimeScopes.contains(selectedRuntimeScope) {
             selectRuntime(visibleRuntimeScopes.first ?? selectedRuntimeScope)
         }
@@ -7838,17 +7877,16 @@ final class UsageStore: ObservableObject {
     }
 
     private func updateVisualEnergyMode() {
-        guard isMainWindowActive else {
-            visualEnergyMode = .suspended
-            return
-        }
-
         let processInfo = ProcessInfo.processInfo
-        if processInfo.isLowPowerModeEnabled || processInfo.thermalState != .nominal {
-            visualEnergyMode = .constrained
+        let mode: VisualEnergyMode
+        if !isMainWindowActive {
+            mode = .suspended
+        } else if processInfo.isLowPowerModeEnabled || processInfo.thermalState != .nominal {
+            mode = .constrained
         } else {
-            visualEnergyMode = .normal
+            mode = .normal
         }
+        if visualEnergyMode != mode { visualEnergyMode = mode }
     }
 
     func refreshIfStale(maximumAge: TimeInterval) {
@@ -7930,10 +7968,11 @@ final class UsageStore: ObservableObject {
             preferred: selectedRuntimeScope,
             allowedScopes: visibleRuntimeScopes
         )
-        multiRuntimeSnapshot = reconciledSnapshot
-        runtimeSnapshots = reconciledRuntimes
-        selectedRuntimeScope = nextScope
-        snapshot = reconciledSnapshot.displaySnapshot(for: nextScope)
+        let displayed = reconciledSnapshot.displaySnapshot(for: nextScope)
+        if multiRuntimeSnapshot != reconciledSnapshot { multiRuntimeSnapshot = reconciledSnapshot }
+        if runtimeSnapshots != reconciledRuntimes { runtimeSnapshots = reconciledRuntimes }
+        if selectedRuntimeScope != nextScope { selectedRuntimeScope = nextScope }
+        if snapshot != displayed { snapshot = displayed }
         updateLocalLifetimeHighWater()
     }
 
@@ -8015,20 +8054,27 @@ final class UsageStore: ObservableObject {
         }
         if !isPreview { DispatchCodeCatalog.reload() }
         let previousStatisticsSources = hasStarted ? currentStatisticsEngineScanKey().sources : []
-        profiles = profileStore.profiles
+        if profiles != profileStore.profiles {
+            profiles = profileStore.profiles
+        } else {
+            scheduleResetCreditAutoReconciliation()
+        }
         if hasStarted { DispatchQueue.main.async { [weak self] in self?.checkResetCreditAuto() } }
         if hasStarted, previousStatisticsSources != currentStatisticsEngineScanKey().sources {
             refreshStatisticsEngine()
         }
         let activeProfileIDs = Set(profiles.map(\.id))
         quotaResetRefreshAttempts = quotaResetRefreshAttempts.filter { activeProfileIDs.contains($0.key) }
+        if engineLimitsByProfileID.keys.contains(where: { !activeProfileIDs.contains($0) }) {
+            engineLimitsByProfileID = engineLimitsByProfileID.filter { activeProfileIDs.contains($0.key) }
+        }
+        let now = Date()
+        hubWarmUpDeferredUntilByAccount = hubWarmUpDeferredUntilByAccount.filter { $0.value > now }
         let observed = Self.observedOfficialLifetimeTokens(in: profiles)
-        officialAccountsLifetimeTokens =
-            isPreview
-            ? observed
-            : Self.persistedHighWater(forKey: Self.officialLifetimeHighWaterKey, observed: observed)
-        selectedMonitorProfileID = profileStore.selectedMonitorProfileID
-        selectedLaunchProfileID = profileStore.selectedLaunchProfileID
+        let lifetime = isPreview ? observed : Self.persistedHighWater(forKey: Self.officialLifetimeHighWaterKey, observed: observed)
+        if officialAccountsLifetimeTokens != lifetime { officialAccountsLifetimeTokens = lifetime }
+        if selectedMonitorProfileID != profileStore.selectedMonitorProfileID { selectedMonitorProfileID = profileStore.selectedMonitorProfileID }
+        if selectedLaunchProfileID != profileStore.selectedLaunchProfileID { selectedLaunchProfileID = profileStore.selectedLaunchProfileID }
         scheduleQuotaResetRefresh()
     }
 
@@ -8036,10 +8082,8 @@ final class UsageStore: ObservableObject {
         let observed = snapshot.local.flatMap { local in
             local.hasCompleteTotals ? (local.allAgentsLifetimeTokens ?? local.lifetimeTokens) : nil
         }
-        localAllAgentsLifetimeTokens = Self.persistedHighWater(
-            forKey: Self.localLifetimeHighWaterKey,
-            observed: observed
-        )
+        let lifetime = Self.persistedHighWater(forKey: Self.localLifetimeHighWaterKey, observed: observed)
+        if localAllAgentsLifetimeTokens != lifetime { localAllAgentsLifetimeTokens = lifetime }
     }
 
     private static func observedOfficialLifetimeTokens(in profiles: [CodexProfile]) -> Int64? {
