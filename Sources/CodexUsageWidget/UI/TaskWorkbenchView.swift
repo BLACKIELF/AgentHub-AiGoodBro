@@ -12,6 +12,7 @@ struct TaskWorkbenchView: View {
     @State private var searchText: String
     @State private var filter: TaskWorkbenchFilter
     @State private var message: String?
+    @State private var importTask: Task<Void, Never>?
 
     init(
         model: TaskWorkbenchStore, onRefresh: @escaping () -> Void,
@@ -79,6 +80,10 @@ struct TaskWorkbenchView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onDisappear {
+            importTask?.cancel()
+            importTask = nil
+        }
     }
 
     private func taskArea(_ presentation: TaskWorkbenchPresentation, items: [TaskWorkbenchItem]) -> some View {
@@ -319,10 +324,28 @@ struct TaskWorkbenchView: View {
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url,
-            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 24 * 1024,
-            let data = try? Data(contentsOf: url)
-        else { return }
-        model.importInventory(data: data, for: item)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        importTask?.cancel()
+        importTask = Task { @MainActor in
+            let reader = Task.detached(priority: .userInitiated) { Self.inventoryData(at: url) }
+            let data = await withTaskCancellationHandler {
+                await reader.value
+            } onCancel: {
+                reader.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            importTask = nil
+            guard let data, let current = model.presentation?.items.first(where: { $0.id == item.id }),
+                current.task.threadID == item.task.threadID
+            else { return }
+            model.importInventory(data: data, for: current)
+        }
+    }
+
+    // The store caches the validated inventory. Each explicit import must
+    // reread the selected file, even when a corrected copy has the same URL.
+    nonisolated static func inventoryData(at url: URL) -> Data? {
+        guard !Task.isCancelled else { return nil }
+        return try? DispatchParticipationSync.readBoundedRegularFile(url, maximumBytes: 24 * 1024)
     }
 }

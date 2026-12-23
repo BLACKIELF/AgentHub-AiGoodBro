@@ -479,16 +479,15 @@ struct TokenMonitorEdgeDockSettingsView: View {
         Binding(
             get: { settings.edgeDock[keyPath: keyPath] },
             set: { value in
-                var next = settings.edgeDock
-                next[keyPath: keyPath] = value
-                settings.edgeDock = next.normalized()
+                update { $0[keyPath: keyPath] = value }
             })
     }
 
     private func update(_ body: (inout TokenMonitorEdgeDockPreferences) -> Void) {
         var next = settings.edgeDock
         body(&next)
-        settings.edgeDock = next.normalized()
+        let normalized = next.normalized()
+        if settings.edgeDock != normalized { settings.edgeDock = normalized }
     }
 
     private func addItem(_ item: TokenMonitorEdgeDockItem) {

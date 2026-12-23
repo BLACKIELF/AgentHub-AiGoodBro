@@ -20,6 +20,10 @@ struct MagpieQuotaCard: Identifiable, Equatable, Sendable {
     let readAt: Date?
     let isPrevious: Bool
     let homeLoginFingerprint: String?
+
+    func isStale(at now: Date) -> Bool {
+        isPrevious || (readAt.map { now.timeIntervalSince($0) > 1_800 } ?? false)
+    }
 }
 
 enum MagpieQuotaSnapshot {
@@ -191,10 +195,10 @@ final class MagpieQuotaSnapshotStore: ObservableObject {
         do {
             let next = try await MagpieQuotaSnapshot.fetch()
             try Task.checkCancellation()
-            cards = next
-            unavailable = false
+            if cards != next { cards = next }
+            if unavailable { unavailable = false }
         } catch {
-            if !Task.isCancelled { unavailable = true }
+            if !Task.isCancelled && !unavailable { unavailable = true }
         }
     }
 }

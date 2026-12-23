@@ -79,6 +79,8 @@ private final class FixtureCredentials: AntigravityProxyCredentialStore {
         }
         local.automaticRecoveryTask = recovery; local.isAutomaticallyRecovering = true
         local.startAttemptID = UUID()
+        let pendingDisplay = Task { @MainActor in try? await Task.sleep(nanoseconds: 500_000_000); return }
+        local.displayPublishTask = pendingDisplay
         let began = ProcessInfo.processInfo.systemUptime
         local.forceStopForConfirmedTermination()
         expect(ProcessInfo.processInfo.systemUptime - began < 0.7,
@@ -87,6 +89,7 @@ private final class FixtureCredentials: AntigravityProxyCredentialStore {
                 && local.leases[lease] != nil && local.exitCleanupID == nil && !local.canFinishTermination,
             "Local revokes startup and recovery while retaining its unresolved lease")
         expect((try? Data(contentsOf: stateURL)) == before, "Local force exit makes no registry mutation")
+        expect(pendingDisplay.isCancelled && local.displayPublishTask == nil, "force exit retires pending display updates")
         await recovery.value
         expect(!recoveryFired, "Local pending recovery task is cancelled")
         try await waitForExit(owned)

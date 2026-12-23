@@ -150,13 +150,15 @@ enum PaletteValidator {
                     continue
                 }
                 switch validateSVG(url: url) {
-                case .success:
-                    guard NSImage(contentsOf: url) != nil else {
+                case .success(let svg):
+                    guard NSImage(data: svg) != nil else {
                         failure("PAL011", relativePath(url, root: root), "SVG cannot be decoded by AppKit.", paletteID: paletteID)
                         continue
                     }
                     assets.append(
-                        PaletteAssetDescriptor(slot: entry.slot, appearance: entry.appearance, lod: entry.lod, url: url, renderMode: entry.renderMode, fallback: entry.fallback))
+                        PaletteAssetDescriptor(
+                            validatedSVG: svg, slot: entry.slot, appearance: entry.appearance, lod: entry.lod, url: url, renderMode: entry.renderMode,
+                            fallback: entry.fallback))
                 case .failure(let message):
                     failure(message.ruleID, relativePath(url, root: root), message.message, paletteID: paletteID)
                 }
@@ -179,7 +181,7 @@ enum PaletteValidator {
         let message: String
     }
 
-    private static func validateSVG(url: URL) -> Result<Void, SVGFailure> {
+    private static func validateSVG(url: URL) -> Result<Data, SVGFailure> {
         guard !isSymbolicLink(url), let data = try? Data(contentsOf: url), data.count <= maximumSVGBytes,
             let source = String(data: data, encoding: .utf8)
         else {
@@ -195,7 +197,7 @@ enum PaletteValidator {
         guard parser.parse(), inspector.failure == nil else {
             return .failure(inspector.failure ?? SVGFailure(ruleID: "PAL008", message: "SVG XML is malformed."))
         }
-        return .success(())
+        return .success(data)
     }
 
     private static func safeURL(relativePath: String, root: URL) -> URL? {

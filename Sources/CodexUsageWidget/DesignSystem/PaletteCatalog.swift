@@ -11,7 +11,10 @@ struct PaletteCatalog {
 
     var paletteIDs: [String] { definitions.keys.sorted() }
 
-    static func loadFromMainBundle() -> PaletteCatalog {
+    static func loadFromMainBundle() -> PaletteCatalog { bundled }
+
+    // Only the signed bundle is immutable. External validation stays uncached.
+    private static let bundled: PaletteCatalog = {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.5"
         guard let resources = Bundle.main.resourceURL else {
             return PaletteCatalog(
@@ -21,7 +24,7 @@ struct PaletteCatalog {
                 ])
         }
         return load(rootURL: resources.appendingPathComponent("Palettes", isDirectory: true), appVersion: version)
-    }
+    }()
 
     static func load(rootURL: URL, appVersion: String, includeExperimental: Bool = false) -> PaletteCatalog {
         var definitions: [String: ValidatedPaletteDefinition] = [:]

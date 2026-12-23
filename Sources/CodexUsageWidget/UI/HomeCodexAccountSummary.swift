@@ -244,11 +244,7 @@ struct HomeCodexAccountSummary: View {
                 return CreditBalanceNumberText.compact(raw, locale: language.locale)
             }
             if decimal > 0 && decimal < Decimal(string: "0.005")! { return "<0.01" }
-            let formatter = NumberFormatter()
-            formatter.locale = language.locale
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 2
-            formatter.minimumFractionDigits = 0
+            let formatter = PresentationFormatters.number(language.locale, minimum: 0, maximum: 2)
             return formatter.string(from: NSDecimalNumber(decimal: decimal))
                 ?? CreditBalanceNumberText.compact(raw, locale: language.locale)
         }
@@ -521,16 +517,12 @@ struct HomeCodexAccountSummary: View {
     }
 
     private func shortDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "MM/dd"
+        let formatter = PresentationFormatters.date("MM/dd", zone: TimeZone(identifier: "Asia/Shanghai")!)
         return formatter.string(from: date)
     }
 
     private func shortDateTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "MM/dd HH:mm"
+        let formatter = PresentationFormatters.date("MM/dd HH:mm", zone: TimeZone(identifier: "Asia/Shanghai")!)
         return formatter.string(from: date)
     }
 
@@ -539,15 +531,13 @@ struct HomeCodexAccountSummary: View {
         if let previewDate {
             Text(compactCountdown(deadline: deadline, now: previewDate)).monospacedDigit()
         } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(ResetCountdownSchedule(deadline: deadline, adaptive: true)) { context in
                 Text(compactCountdown(deadline: deadline, now: context.date)).monospacedDigit()
             }
         }
     }
     private func fullBeijingDateTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let formatter = PresentationFormatters.date("yyyy-MM-dd HH:mm:ss", zone: TimeZone(identifier: "Asia/Shanghai")!)
         return formatter.string(from: date) + language.text(" · 北京时间", " · Beijing time")
     }
 

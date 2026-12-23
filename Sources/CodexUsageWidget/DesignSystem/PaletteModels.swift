@@ -210,6 +210,7 @@ struct PaletteAssetManifestDTO: Codable, Hashable {
 }
 
 struct PaletteAssetDescriptor: Hashable {
+    let validatedSVG: Data
     let slot: PaletteAssetSlot
     let appearance: PaletteAppearance
     let lod: PaletteAssetLOD

@@ -133,10 +133,7 @@ struct AHBrandSymbol: View {
     var size: CGFloat = 18
     var variant: Variant = .tile
 
-    private static let artwork: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "AiGoodBro-icon", withExtension: "png") else { return nil }
-        return NSImage(contentsOf: url)
-    }()
+    private static let artwork = BundledArtwork.image(resourceFilename)
 
     var body: some View {
         Group {

@@ -140,7 +140,7 @@ final class TokenMonitorDesktopController: ObservableObject {
             isReady, let child = process, child.isRunning, let socketPath
         else { return }
         guard let scope = homeUsageScope else {
-            homeUsage.phase = .unavailable
+            if homeUsage.phase != .unavailable { homeUsage.phase = .unavailable }
             return
         }
         let requestID = UUID()
@@ -158,12 +158,13 @@ final class TokenMonitorDesktopController: ObservableObject {
             child.isRunning, !isShuttingDown, scope == homeUsageScope
         else { return }
         guard let result else {
-            homeUsage.phase = .unavailable
+            if homeUsage.phase != .unavailable { homeUsage.phase = .unavailable }
             return
         }
         guard result.scopeKey == scope else {
             homeUsagePendingSince = nil
-            homeUsage = HomeUsage(phase: .unavailable)
+            let unavailable = HomeUsage(phase: .unavailable)
+            if homeUsage != unavailable { homeUsage = unavailable }
             return
         }
         if result.pending == true {
@@ -181,7 +182,7 @@ final class TokenMonitorDesktopController: ObservableObject {
             let next = HomeUsage(phase: .ready, revision: nextRevision, dashboardJSON: json)
             if next != homeUsage { homeUsage = next }
         } else {
-            homeUsage.phase = .unavailable
+            if homeUsage.phase != .unavailable { homeUsage.phase = .unavailable }
         }
     }
 
@@ -198,16 +199,18 @@ final class TokenMonitorDesktopController: ObservableObject {
     private func openAndWait(_ route: Route) async {
         do {
             try await ensureStarted()
-            guard let socketPath else { throw DesktopError.unavailable }
+            guard !isShuttingDown, !Task.isCancelled, let child = process, let socketPath else { return }
             let request = DesktopRequest(cmd: route.command, view: route.command == "showView" ? route.rawValue : nil, section: route.settingsSection)
-            let reply = try await Task.detached(priority: .userInitiated) {
+            let reply = try? await Task.detached(priority: .userInitiated) {
                 try DesktopSocket.request(request, path: socketPath)
             }.value
-            guard reply.ok else { throw DesktopError.unavailable }
-            lastError = nil
+            guard !Task.isCancelled, !isShuttingDown, process === child, self.socketPath == socketPath else { return }
+            guard reply?.ok == true else { throw DesktopError.unavailable }
+            if lastError != nil { lastError = nil }
         } catch {
-            isReady = false
-            hasVisibleTray = false
+            guard !isShuttingDown, !Task.isCancelled else { return }
+            if isReady { isReady = false }
+            if hasVisibleTray { hasVisibleTray = false }
             recordFailure()
         }
     }
@@ -321,11 +324,19 @@ final class TokenMonitorDesktopController: ObservableObject {
             try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         }
 
+        let idURL = support.appendingPathComponent("device-id")
+        let existingID = try? String(contentsOf: idURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let deviceID = existingID.flatMap { UUID(uuidString: $0)?.uuidString } ?? UUID().uuidString
+        if existingID != deviceID {
+            try deviceID.write(to: idURL, atomically: true, encoding: .utf8)
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: idURL.path)
+        }
+
         let ipc = URL(fileURLWithPath: "/tmp", isDirectory: true)
             .appendingPathComponent("agb-tm-\(getuid())-\(UUID().uuidString.prefix(12))", isDirectory: true)
-        try manager.createDirectory(at: ipc, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let path = ipc.appendingPathComponent("control.sock").path
         guard path.utf8.count < 104 else { throw DesktopError.unavailable }
+        try manager.createDirectory(at: ipc, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         socketDirectory = ipc
         socketPath = path
         let hostPath = ipc.appendingPathComponent("host.sock").path
@@ -339,14 +350,6 @@ final class TokenMonitorDesktopController: ObservableObject {
         } catch {
             cleanupSocketDirectory()
             throw DesktopError.unavailable
-        }
-
-        let idURL = support.appendingPathComponent("device-id")
-        let existingID = try? String(contentsOf: idURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        let deviceID = existingID.flatMap { UUID(uuidString: $0)?.uuidString } ?? UUID().uuidString
-        if existingID != deviceID {
-            try deviceID.write(to: idURL, atomically: true, encoding: .utf8)
-            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: idURL.path)
         }
 
         let child = Process()
@@ -487,6 +490,7 @@ final class TokenMonitorDesktopController: ObservableObject {
     }
 
     private func recordFailure() {
+        guard !isShuttingDown, !Task.isCancelled else { return }
         updateAllTimeUsage(nil)
         lastError = WidgetLanguage.storedOrAutomatic().text("无法打开用量界面，请重试。", "Unable to open usage. Please try again.")
     }
@@ -660,8 +664,9 @@ private enum DesktopSocket {
             let count = Darwin.recv(descriptor, &buffer, buffer.count, 0)
             if count < 0, errno == EINTR || errno == EWOULDBLOCK { continue }
             guard count > 0 else { throw DesktopError.unavailable }
+            let offset = received.endIndex
             received.append(contentsOf: buffer.prefix(count))
-            if let newline = received.firstIndex(of: 10) {
+            if let newline = received[offset...].firstIndex(of: 10) {
                 guard newline < maximumBytes else { throw DesktopError.invalidReply }
                 let reply = try JSONDecoder().decode(DesktopReply.self, from: received.prefix(upTo: newline))
                 guard reply.id == request.id else { throw DesktopError.invalidReply }

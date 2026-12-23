@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>4.0.0</string>
+	<string>4.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>180</string>
+	<string>181</string>
 	<key>CodexAccountManagerNextReleaseName</key>
 	<string>1222v1</string>
 	<key>CFBundleURLTypes</key>

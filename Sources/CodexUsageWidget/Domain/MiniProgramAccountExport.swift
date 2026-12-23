@@ -203,7 +203,7 @@ enum MiniProgramAccountExport {
                 }
                 // Propagate an actual fresh failure, not a synthetic "now" snapshot.
                 if account.status == .failed, let failedAt = account.lastFailureAt,
-                    let date = parser.date(from: failedAt), now.timeIntervalSince(date) <= freshness
+                    let date = parseTimestamp(failedAt), now.timeIntervalSince(date) <= freshness
                 {
                     return ResetSnapshotV1(
                         accountRef: account.accountRef, label: account.label, scope: scope,
@@ -346,11 +346,18 @@ enum MiniProgramAccountExport {
             && value.timeIntervalSince1970 < 253_402_300_799
     }
 
-    private static var parser: ISO8601DateFormatter {
+    private static let parserLock = NSLock()
+    private static let parser: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
+    }()
+
+    private static func parseTimestamp(_ value: String) -> Date? {
+        parserLock.withLock { parser.date(from: value) }
     }
 
-    private static func timestamp(_ value: Date) -> String { parser.string(from: value) }
+    private static func timestamp(_ value: Date) -> String {
+        parserLock.withLock { parser.string(from: value) }
+    }
 }

@@ -105,9 +105,7 @@ enum LocalCLIOptionalInstant: Equatable {
         case .civil(let civil):
             return civil.displayText
         case .absolute(let date):
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime]
-            return formatter.string(from: date)
+            return LocalCLITimestamp.string(date)
         }
     }
 
@@ -301,12 +299,7 @@ enum LocalCLICivilInstantParsing {
 
     static func parse(_ raw: String) -> LocalCLIOptionalInstant? {
         if hasExplicitTimeZone(raw) {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: raw) { return .absolute(date) }
-            formatter.formatOptions = [.withInternetDateTime]
-            guard let date = formatter.date(from: raw) else { return nil }
-            return .absolute(date)
+            return LocalCLITimestamp.parse(raw).map(LocalCLIOptionalInstant.absolute)
         }
         guard let civil = parseCivil(raw) else { return nil }
         return .civil(civil)

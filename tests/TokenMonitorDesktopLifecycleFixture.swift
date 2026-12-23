@@ -348,6 +348,16 @@ enum TokenMonitorDesktopLifecycleFixture {
         controller.open(.dashboard)
         try await sleep(milliseconds: 900)
         try require(test.pids.count == 1, "shutdown or cancelled startup relaunched the helper")
+
+        let invalid = try TestDirectory()
+        defer { invalid.remove() }
+        let id = invalid.root.appendingPathComponent("TokenMonitorDesktop/device-id", isDirectory: true)
+        try FileManager.default.createDirectory(at: id, withIntermediateDirectories: true)
+        let blocked = invalid.controller()
+        defer { blocked.shutdown() }
+        blocked.startIfBundled()
+        try await waitFor("failed device ID write") { blocked.lastError != nil }
+        try require(!blocked.fixtureOwnsIPC, "device ID write failure left an open IPC server")
     }
 
     @MainActor
@@ -365,6 +375,7 @@ enum TokenMonitorDesktopLifecycleFixture {
         controller.open(.dashboard)
         try await sleep(milliseconds: 200)
         try require(!controller.isReady && test.pids.count == 1, "shutdown allowed a late open to restart")
+        try require(controller.lastError == nil, "a cancelled start or open published a failure after shutdown")
     }
 
     @MainActor
@@ -379,6 +390,9 @@ enum TokenMonitorDesktopLifecycleFixture {
         var changes = 0
         let observation = controller.objectWillChange.sink { changes += 1 }
         defer { observation.cancel() }
+        await controller.refreshHomeUsage()
+        await controller.refreshHomeUsage()
+        try require(changes == 0, "missing scope republished an unchanged unavailable state")
         let readyPolls = test.statusCount
         try await waitFor("two unchanged status polls") { test.statusCount >= readyPolls + 2 }
         try await sleep(milliseconds: 100)
@@ -582,6 +596,7 @@ private final class TestDirectory {
 }
 
 extension TokenMonitorDesktopController {
+    fileprivate var fixtureOwnsIPC: Bool { socketDirectory != nil || socketPath != nil || hostServer != nil }
     fileprivate func fixtureUpdateTokenRate(_ value: TokenRate?) { updateTokenRate(value) }
     fileprivate func fixtureSocketPath() throws -> String {
         guard let socketPath else { throw FixtureFailure(description: "isolated controller has no socket") }

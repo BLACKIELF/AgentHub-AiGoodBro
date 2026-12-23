@@ -110,6 +110,12 @@ enum TaskWorkbenchSelfTest {
             expect(saved[call.id]?.inventory?.outcome == .awaitingAcceptance, "bounded local inventory saved")
             let permissions = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber
             expect(permissions?.intValue == 0o600, "private inventory record")
+            let input = directory.appendingPathComponent("import.json")
+            try data.write(to: input)
+            expect(TaskWorkbenchView.inventoryData(at: input) == data, "bounded import reads the selected file")
+            try Data(count: 24 * 1024 + 1).write(to: input)
+            expect(TaskWorkbenchView.inventoryData(at: input) == nil, "oversized replacement does not reuse a prior import")
+            expect(TaskWorkbenchView.inventoryData(at: directory) == nil, "inventory must be a regular file")
             let restarted = TaskWorkbenchStore(file: file)
             expect(restarted.status == nil, "restart reads valid persisted record")
             restarted.stop()

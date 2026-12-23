@@ -293,8 +293,8 @@ struct TokenMonitorDashboardSnapshot {
                 case .cost: return summary.totalCost
                 }
             case .day:
-                let formatter = Self.dateFormatter(timezone: timezone)
-                guard let day = days.first(where: { $0.date == formatter.string(from: now) }),
+                let today = Self.dateFormatter(timezone: timezone).string(from: now)
+                guard let day = days.first(where: { $0.date == today }),
                     day.coverage(for: metric) != .unknown
                 else { return nil }
                 return day.dayValue(metric)
@@ -347,7 +347,9 @@ struct TokenMonitorDashboardSnapshot {
             start = calendar.dateInterval(of: .month, for: end)?.start ?? end
         }
         let formatter = Self.dateFormatter(timezone: timezone)
-        let rows = days.filter { $0.date >= formatter.string(from: start) && $0.date <= formatter.string(from: end) }
+        let lower = formatter.string(from: start)
+        let upper = formatter.string(from: end)
+        let rows = days.filter { $0.date >= lower && $0.date <= upper }
         guard !rows.isEmpty else { return nil }
         let selected: [Double?] = rows.map { day in
             guard day.coverage(for: metric) != .unknown else { return nil }
@@ -564,12 +566,7 @@ struct TokenMonitorDashboardSnapshot {
     }
 
     private static func dateFormatter(timezone: TimeZone) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar(timezone: timezone)
-        formatter.timeZone = timezone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
+        PresentationFormatters.day(calendar(timezone: timezone))
     }
 }
 
@@ -784,9 +781,7 @@ enum TokenMonitorFormatting {
         if compact {
             return count(Double(value), compact: true, language: language)
         }
-        let formatter = NumberFormatter()
-        formatter.locale = language.locale
-        formatter.numberStyle = .decimal
+        let formatter = PresentationFormatters.number(language.locale)
         return formatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 
@@ -809,28 +804,18 @@ enum TokenMonitorFormatting {
                 suffix = ""
             }
             if divisor > 1 {
-                let formatter = NumberFormatter()
-                formatter.locale = language.locale
-                formatter.numberStyle = .decimal
-                formatter.maximumFractionDigits = 1
-                formatter.minimumFractionDigits = 1
+                let formatter = PresentationFormatters.number(language.locale, style: .decimal, minimum: 1, maximum: 1)
                 return (formatter.string(from: NSNumber(value: value / divisor)) ?? "—") + suffix
             }
         }
-        let formatter = NumberFormatter()
-        formatter.locale = language.locale
-        formatter.numberStyle = .decimal
+        let formatter = PresentationFormatters.number(language.locale)
         return formatter.string(from: NSNumber(value: value)) ?? "—"
     }
 
     static func cost(_ value: Double?, compact: Bool = false, language: WidgetLanguage = .zh) -> String {
         guard let value, value.isFinite else { return "—" }
-        let formatter = NumberFormatter()
-        formatter.locale = language.locale
-        formatter.numberStyle = .currency
-        formatter.currencyCode = "USD"
-        formatter.maximumFractionDigits = compact && abs(value) >= 1_000 ? 1 : 2
-        formatter.minimumFractionDigits = formatter.maximumFractionDigits
+        let digits = compact && abs(value) >= 1_000 ? 1 : 2
+        let formatter = PresentationFormatters.number(language.locale, style: .currency, minimum: digits, maximum: digits)
         let divisor = compact && abs(value) >= 1_000 ? 1_000.0 : 1.0
         let formatted = formatter.string(from: NSNumber(value: value / divisor)) ?? "—"
         return divisor > 1 ? formatted + "K" : formatted
@@ -838,11 +823,7 @@ enum TokenMonitorFormatting {
 
     static func percentage(_ value: Double?, of denominator: Double?, language: WidgetLanguage = .zh) -> String {
         guard let value, let denominator, value.isFinite, denominator.isFinite, denominator > 0, value >= 0 else { return "—" }
-        let formatter = NumberFormatter()
-        formatter.locale = language.locale
-        formatter.numberStyle = .percent
-        formatter.maximumFractionDigits = 1
-        formatter.minimumFractionDigits = 1
+        let formatter = PresentationFormatters.number(language.locale, style: .percent, minimum: 1, maximum: 1)
         return formatter.string(from: NSNumber(value: min(1, value / denominator))) ?? "—"
     }
 
@@ -863,31 +844,19 @@ enum TokenMonitorFormatting {
 
     static func shortDate(_ date: String, timezone: TimeZone, language: WidgetLanguage = .zh) -> String {
         guard TokenMonitorResponse.validDate(date) else { return date }
-        let formatter = DateFormatter()
-        formatter.locale = language.locale
-        formatter.timeZone = timezone
-        formatter.dateFormat = language == .zh ? "M月d日" : "MMM d"
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.timeZone = timezone
-        parser.dateFormat = "yyyy-MM-dd"
+        let formatter = PresentationFormatters.date(language == .zh ? "M月d日" : "MMM d", locale: language.locale, zone: timezone)
+        let parser = PresentationFormatters.date("yyyy-MM-dd", locale: Locale(identifier: "en_US_POSIX"), zone: timezone)
         guard let value = parser.date(from: date) else { return date }
         return formatter.string(from: value)
     }
 
     static func dateKey(_ date: Date, timezone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timezone
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = PresentationFormatters.date("yyyy-MM-dd", locale: Locale(identifier: "en_US_POSIX"), zone: timezone)
         return formatter.string(from: date)
     }
 
     static func month(_ date: Date, timezone: TimeZone, language: WidgetLanguage = .zh) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = language.locale
-        formatter.timeZone = timezone
-        formatter.dateFormat = language == .zh ? "M月" : "MMM"
+        let formatter = PresentationFormatters.date(language == .zh ? "M月" : "MMM", locale: language.locale, zone: timezone)
         return formatter.string(from: date)
     }
 

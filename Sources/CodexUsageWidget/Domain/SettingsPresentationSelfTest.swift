@@ -150,6 +150,27 @@ enum SettingsPresentationSelfTest {
         do {
             try FileManager.default.createDirectory(at: outputRoot, withIntermediateDirectories: true)
             let store = WorkspacePreviewRenderer.fixtureStore(accountCount: 0, root: fixtureRoot, language: .zh)
+            let scope = settings.visibleRuntimeScopes.first ?? .codex
+            settings.setRuntime(scope, visible: true)
+            settings.selectPalette(settings.paletteID)
+            store.selectRuntime(store.selectedRuntimeScope)
+            var publications = 0
+            let settingsObserver = settings.objectWillChange.sink { publications += 1 }
+            let storeObserver = store.objectWillChange.sink { publications += 1 }
+            for _ in 0..<10 {
+                settings.setRuntime(scope, visible: true)
+                settings.selectPalette(settings.paletteID)
+                store.updateVisibleRuntimeScopes(store.visibleRuntimeScopes)
+                store.selectRuntime(store.selectedRuntimeScope)
+            }
+            expect(publications == 0, "unchanged settings and selection polls do not redraw")
+            settings.skipUpdateVersion("synthetic")
+            settings.skipUpdateVersion("synthetic")
+            settings.clearSkippedUpdateVersion()
+            settings.clearSkippedUpdateVersion()
+            expect(publications == 2, "only actual updates publish")
+            settingsObserver.cancel()
+            storeObserver.cancel()
             let updateStore = AppUpdateStore(settings: settings)
             settings.language = .zh
             settings.themeMode = .dark

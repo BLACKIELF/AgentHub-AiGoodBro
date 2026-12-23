@@ -211,6 +211,12 @@ enum TaskScheduleParser {
             }
         }
 
+        private static let startParsers: NSCache<NSString, DateFormatter> = {
+            let cache = NSCache<NSString, DateFormatter>()
+            cache.countLimit = 16
+            return cache
+        }()
+
         private static func parseStartLine(_ line: String?) -> (timeZone: TimeZone?, date: Date?) {
             guard let line,
                 let separator = line.lastIndex(of: ":")
@@ -223,11 +229,15 @@ enum TaskScheduleParser {
             let identifier = String(prefix[zoneRange.upperBound...])
             guard let timeZone = TimeZone(identifier: identifier) else { return (nil, nil) }
 
+            let pattern = value.count == 13 ? "yyyyMMdd'T'HHmm" : "yyyyMMdd'T'HHmmss"
+            let key = (identifier + "/" + pattern) as NSString
+            if let cached = startParsers.object(forKey: key) { return (timeZone, cached.date(from: value)) }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.timeZone = timeZone
-            formatter.dateFormat = value.count == 13 ? "yyyyMMdd'T'HHmm" : "yyyyMMdd'T'HHmmss"
+            formatter.dateFormat = pattern
+            startParsers.setObject(formatter, forKey: key)
             return (timeZone, formatter.date(from: value))
         }
 

@@ -12,6 +12,21 @@ enum MagpieQuotaSnapshotFixture {
         let deduplicated = try parse([known, update, known])
         precondition(deduplicated.count == 1 && deduplicated[0].windows.first?.remainingPercent == 18)
 
+        let card = deduplicated[0]
+        let readAt = ISO8601DateFormatter().date(from: newer)!
+        precondition(!card.isStale(at: readAt.addingTimeInterval(1_799)))
+        precondition(!card.isStale(at: readAt.addingTimeInterval(1_800)))
+        precondition(card.isStale(at: readAt.addingTimeInterval(1_800.01)))
+        precondition(card.isStale(at: readAt.addingTimeInterval(3_600)))
+        var deferred = update
+        deferred["readDeferred"] = true
+        let previous = try parse([deferred])[0]
+        precondition(previous.isStale(at: readAt))
+        var undated = update
+        undated.removeValue(forKey: "readAt")
+        let missing = try parse([undated])[0]
+        precondition(missing.readAt == nil && !missing.isStale(at: readAt.addingTimeInterval(3_600)))
+
         let unknown = subscription(source: "fixture-source", user: nil, percent: 71)
         let unknownUpdate = subscription(source: "fixture-source", user: nil, percent: 81, readAt: newer)
         let unnamed = subscription(source: "fixture-source", user: " ", percent: 61)

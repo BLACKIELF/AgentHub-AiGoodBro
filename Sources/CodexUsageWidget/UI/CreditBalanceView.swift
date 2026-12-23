@@ -61,11 +61,7 @@ struct CreditBalanceView: View {
             return CreditBalanceNumberText.compact(raw, locale: language.locale)
         }
         if decimal > 0 && decimal < Decimal(string: "0.005")! { return "<0.01" }
-        let formatter = NumberFormatter()
-        formatter.locale = language.locale
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 2
-        formatter.minimumFractionDigits = 0
+        let formatter = PresentationFormatters.number(language.locale, minimum: 0, maximum: 2)
         return formatter.string(from: NSDecimalNumber(decimal: decimal))
             ?? CreditBalanceNumberText.compact(raw, locale: language.locale)
     }

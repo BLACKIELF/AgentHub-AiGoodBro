@@ -26,8 +26,8 @@ struct NewFeatureUpdateView: View {
                         .font(.system(size: 20, weight: .semibold))
                     Text(
                         language.text(
-                            "4.0.0 · 会议交接、双额度浮窗与重置时间。",
-                            "4.0.0 · Meeting handoffs, floating quota rings and reset times.")
+                            "4.1.0 · 主页倒计时按需刷新，过期额度标为上次读数。",
+                            "4.1.0 · Adaptive countdowns and clearer quota freshness.")
                     )
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
@@ -77,6 +77,14 @@ struct NewFeatureSetupControls: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 featureHeading(language.text("本次更新", "What's new"), symbol: "arrow.triangle.2.circlepath")
+                Text(
+                    language.text(
+                        "主页在临近重置时才逐秒刷新倒计时。Magpie 读数超过 30 分钟后会标为上次读数，隐藏已过期的剩余百分比。收起侧边栏或开启减弱动态效果时，运行指示环停止转动。",
+                        "Home countdowns tick every second only near a reset. After 30 minutes, Magpie marks the previous reading and hides stale percentages. The running indicator pauses when the dock is collapsed or Reduce Motion is on."
+                    )
+                )
+                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                featureHeading(language.text("功能提示", "Feature tips"), symbol: "lightbulb")
                 Text(
                     language.text(
                         "在主页或本地 CLI 页打开 AiGoodMeeting 4.0，开始录音或查看最近会议。展开会议交接包，核对纪要与转写后点复制，再到 CLI 粘贴发送。未安装会议应用时仍可使用其他功能。",

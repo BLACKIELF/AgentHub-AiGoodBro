@@ -193,7 +193,7 @@ struct TokenMonitorRequest: Codable, Sendable {
     var schemaVersion = 1
     var requestId = UUID().uuidString
     var operation: TokenMonitorOperation
-    var now = ISO8601DateFormatter().string(from: Date())
+    var now = TokenMonitorResponse.timestampString(Date())
     var timezone: String
     var cacheDirectory: String
     var sources: [TokenMonitorSource]
@@ -391,19 +391,33 @@ struct TokenMonitorResponse: Codable, Sendable {
         }
         return response
     }
-    static func timestamp(_ value: String) -> Date? {
+    private static let lock = NSLock()
+    private static let plain = ISO8601DateFormatter()
+    private static let fractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
-        if let date = formatter.date(from: value) { return date }
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: value)
+        return formatter
+    }()
+
+    static func timestampString(_ date: Date) -> String {
+        lock.withLock { plain.string(from: date) }
     }
-    static func validDate(_ value: String) -> Bool {
+
+    static func timestamp(_ value: String) -> Date? {
+        lock.withLock { plain.date(from: value) ?? fractional.date(from: value) }
+    }
+
+    private static let dayParser: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.isLenient = false
-        return formatter.date(from: value).map { formatter.string(from: $0) == value } ?? false
+        return formatter
+    }()
+
+    static func validDate(_ value: String) -> Bool {
+        dayParser.date(from: value).map { dayParser.string(from: $0) == value } ?? false
     }
 }
 struct TokenMonitorEngineState: Sendable {
@@ -482,14 +496,8 @@ struct TokenMonitorCodexLimits: Sendable {
             else { throw TokenMonitorFailure.invalidNumber }
             let reset: Date?
             if let text = window["resetsAt"]?.string {
-                let formatter = ISO8601DateFormatter()
-                if let date = formatter.date(from: text) {
-                    reset = date
-                } else {
-                    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                    guard let date = formatter.date(from: text) else { throw TokenMonitorFailure.invalidResponse }
-                    reset = date
-                }
+                guard let date = TokenMonitorResponse.timestamp(text) else { throw TokenMonitorFailure.invalidResponse }
+                reset = date
             } else if let seconds = window["resetsAt"]?.double {
                 // Raw Codex epochs are seconds. Do not guess milliseconds by magnitude.
                 guard seconds >= 0, seconds < 253_402_300_800 else { throw TokenMonitorFailure.invalidNumber }

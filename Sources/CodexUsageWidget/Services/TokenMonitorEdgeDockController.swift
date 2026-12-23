@@ -204,7 +204,12 @@ final class TokenMonitorEdgeDockController: NSObject {
     }
 
     private var preferences = TokenMonitorEdgeDockPreferences()
-    private var cells: [TokenMonitorEdgeDockCell] = []
+    private var cells: [TokenMonitorEdgeDockCell] = [] {
+        didSet {
+            let ids = Set(cells.map(\.id))
+            measuredCardHeights = measuredCardHeights.filter { ids.contains($0.key) }
+        }
+    }
     private var language: WidgetLanguage = .zh
     private var glass = WorkspaceGlassPreferences()
     private var paletteCatalog = PaletteCatalog.loadFromMainBundle()
@@ -215,7 +220,7 @@ final class TokenMonitorEdgeDockController: NSObject {
     private var onOpenUsageOverview: (() -> Void)?
     private var onOpenProxy: (() -> Void)?
     private var onRefresh: ((TokenMonitorEdgeDockCell) async -> Void)?
-    private var refreshingCells: Set<String> = []
+    private var refreshingCells: [String: Task<Void, Never>] = [:]
     private var onRefreshAll: (() async -> Void)?
     private var isRefreshingAll = false
     private var refreshAllTask: Task<Void, Never>?
@@ -230,7 +235,10 @@ final class TokenMonitorEdgeDockController: NSObject {
     private var timer: Timer?
     private var screenObserver: NSObjectProtocol?
     private var layout: Layout?
-    private var railVisible = false
+    private let railActivity = EdgeDockRailActivity()
+    private var railVisible = false {
+        didSet { if !railVisible { railActivity.update(false) } }
+    }
     private var handleNearby = false
     private var railPinned = false
     private var cardPinned = false
@@ -361,10 +369,6 @@ final class TokenMonitorEdgeDockController: NSObject {
         onRefresh = nil
         onRefreshAll = nil
         isRefreshingAll = false
-        refreshAllGeneration = UUID()
-        refreshAllTask?.cancel()
-        refreshAllTask = nil
-        refreshingCells.removeAll()
         configurationGate.reset()
         lastPeekContent = nil
         lastRailContent = nil
@@ -372,7 +376,19 @@ final class TokenMonitorEdgeDockController: NSObject {
         measuredCardHeights.removeAll()
     }
 
+    deinit {
+        timer?.invalidate()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        refreshAllTask?.cancel()
+        refreshingCells.values.forEach { $0.cancel() }
+    }
+
     private func hideAll() {
+        refreshAllGeneration = UUID()
+        refreshAllTask?.cancel()
+        refreshAllTask = nil
+        refreshingCells.values.forEach { $0.cancel() }
+        refreshingCells.removeAll()
         timer?.invalidate()
         timer = nil
         peekPanel?.orderOut(nil)
@@ -551,7 +567,7 @@ final class TokenMonitorEdgeDockController: NSObject {
                         isPinned: content.isPinned,
                         scale: content.scale, viewportHeight: content.viewportHeight,
                         refreshEnabled: content.refreshEnabled, isRefreshing: content.isRefreshing,
-                        runningIndicatorEnabled: content.runningIndicatorEnabled,
+                        runningIndicatorEnabled: content.runningIndicatorEnabled, activity: railActivity,
                         onRefreshAll: onRefreshAll == nil ? nil : { [weak self] in self?.refreshAll() },
                         onPin: { [weak self] in self?.toggleRailPinOrHide() },
                         onPage: { [weak self] direction in self?.changePage(direction) },
@@ -569,6 +585,7 @@ final class TokenMonitorEdgeDockController: NSObject {
                 lastRailContent = content
             }
             if !rail.isVisible { rail.orderFrontRegardless() }
+            updateRailActivity()
         } else {
             if rail?.isVisible == true { rail?.orderOut(nil) }
         }
@@ -581,7 +598,7 @@ final class TokenMonitorEdgeDockController: NSObject {
                 cell: cells[index], side: preferences.side, language: language, glass: glass,
                 paletteID: paletteID, preferredColorScheme: preferredColorScheme,
                 tailY: placement.tailY, isPinned: cardPinned,
-                canPin: true, isRefreshing: refreshingCells.contains(cells[index].id) || isRefreshingAll || refreshAllTask != nil,
+                canPin: true, isRefreshing: refreshingCells[cells[index].id] != nil || isRefreshingAll || refreshAllTask != nil,
                 snapshotDescription: cells[index].snapshotDescription(language), quotaStyle: preferences.quotaStyle,
                 scale: layout.scale, viewportHeight: placement.frame.height / layout.scale
             )
@@ -617,16 +634,25 @@ final class TokenMonitorEdgeDockController: NSObject {
         }
     }
 
+    // The hosting view survives orderOut. Sample the panel on the existing
+    // hover tick so occlusion and Space changes do not need a second timer.
+    private func updateRailActivity() {
+        let visible =
+            isRailVisible && railPanel?.occlusionState.contains(.visible) == true
+            && railPanel?.isOnActiveSpace == true && railPanel?.isMiniaturized == false
+        railActivity.update(visible)
+    }
+
     private func refresh(_ cell: TokenMonitorEdgeDockCell) {
-        guard let onRefresh, !isRefreshingAll, refreshAllTask == nil, !refreshingCells.contains(cell.id) else { return }
-        refreshingCells.insert(cell.id)
-        updateSurfaces()
-        Task { @MainActor [weak self] in
+        guard preferences.enabled, let onRefresh, !isRefreshingAll, refreshAllTask == nil, refreshingCells[cell.id] == nil else { return }
+        refreshingCells[cell.id] = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             await onRefresh(cell)
-            guard let self else { return }
-            self.refreshingCells.remove(cell.id)
+            guard !Task.isCancelled, let self else { return }
+            self.refreshingCells.removeValue(forKey: cell.id)
             self.updateSurfaces()
         }
+        updateSurfaces()
     }
 
     private func refreshAll() {
@@ -636,6 +662,7 @@ final class TokenMonitorEdgeDockController: NSObject {
         let generation = UUID()
         refreshAllGeneration = generation
         refreshAllTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             await onRefreshAll()
             guard let self, self.refreshAllGeneration == generation else { return }
             self.refreshAllTask = nil
@@ -692,6 +719,7 @@ final class TokenMonitorEdgeDockController: NSObject {
         // reading hit targets so they never remain stranded off-screen.
         refreshScreenLayout()
         guard let layout else { return }
+        if railVisible { updateRailActivity() }
         let point = NSEvent.mouseLocation
         let now = Date()
 
@@ -835,7 +863,17 @@ final class TokenMonitorEdgeDockController: NSObject {
         defer { dock.shutdown() }
         dock.preferences.enabled = true
         dock.preferences.mode = .autoHide
+        dock.railActivity.update(true)
         dock.railVisible = false
+        guard !dock.railActivity.visible else { return false }
+        dock.measuredCardHeights = [cells[0].id: 120, "removed": 96]
+        dock.cells = cells
+        guard dock.measuredCardHeights == [cells[0].id: 120] else { return false }
+        dock.onRefresh = { _ in }
+        dock.refresh(cells[0])
+        guard let refresh = dock.refreshingCells[cells[0].id] else { return false }
+        dock.hideAll()
+        guard refresh.isCancelled, dock.refreshingCells.isEmpty else { return false }
         dock.revealFromShortcut()
         guard dock.railVisible, dock.railPinned, dock.preferences.mode == .autoHide else { return false }
         dock.toggleRailPinOrHide()

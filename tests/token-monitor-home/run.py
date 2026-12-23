@@ -27,7 +27,7 @@ chart=read('UI/UpstreamTrendView.swift'); annotation=chart[chart.index('    stru
 # SwiftUI chart namespace is a fixture shell; production Models and Engine declarations remain actual source.
 prefix='''import Foundation
 '''
-source=prefix+read('Domain/TokenMonitorEngineModels.swift')+'\n'+read('Services/TokenMonitorEngine.swift')+'\n'+read('Domain/StatisticsTimeZone.swift').split('enum StatisticsTimeZoneSelfTest')[0]+'\n'
+source=prefix+read('Domain/PresentationFormatters.swift')+'\n'+read('Domain/TokenMonitorEngineModels.swift')+'\n'+read('Services/TokenMonitorEngine.swift')+'\n'+read('Domain/StatisticsTimeZone.swift').split('enum StatisticsTimeZoneSelfTest')[0]+'\n'
 source+='struct PublicResetAnnouncement:'+announcement+'}\n'+kind+result
 source+='enum UpstreamTrendView {\n'+annotation+'}\n'+token_range+projection
 source+='''

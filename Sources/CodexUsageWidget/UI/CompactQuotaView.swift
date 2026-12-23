@@ -89,9 +89,7 @@ struct CompactQuotaView: View {
     }
 
     private func resetTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "MM/dd HH:mm:ss"
+        let formatter = PresentationFormatters.date("MM/dd HH:mm:ss", zone: TimeZone(identifier: "Asia/Shanghai")!)
         return formatter.string(from: date)
     }
 }

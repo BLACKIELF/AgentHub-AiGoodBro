@@ -113,6 +113,10 @@ REFRESH_ALL
               "large dock shrinks only to the largest fitting cent-percent size")
         check(TokenMonitorEdgeDockNativeGeometry.fittingScale(requested: 1.25, naturalHeight: 700, availableHeight: 500) == 1,
               "a rail already too tall at medium paginates at medium")
+        check(EdgeDockRunningArc.paused(active: false, reduceMotion: false)
+              && EdgeDockRunningArc.paused(active: true, reduceMotion: true)
+              && !EdgeDockRunningArc.paused(active: true, reduceMotion: false),
+              "only a visible, motion-enabled running arc ticks")
         var reveals = 0
         let mouse = EdgeDockRevealMouseView.MouseView(frame: .zero)
         mouse.onReveal = { reveals += 1 }
